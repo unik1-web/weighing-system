@@ -1,3 +1,4 @@
+import base64
 import logging
 import json
 import os
@@ -244,7 +245,28 @@ def cameras_snapshot():
             capture_url=str(capture_url) if capture_url else None,
             capture_kind=str(capture_kind) if capture_kind else None,
         )
-        return jsonify({'success': True, 'relative_path': relative_path})
+        # Return the snapshot as a data URL as well, so the preview does not
+        # depend on a second /api/cameras/photo request (blocked by extensions,
+        # caches or DOM modifiers in some browsers).
+        image_data_url = None
+        try:
+            if relative_path:
+                absolute = cameras_mod.resolve_safe_photo_path(relative_path)
+                if os.path.isfile(absolute) and 0 < os.path.getsize(absolute) <= 5 * 1024 * 1024:
+                    with open(absolute, 'rb') as fh:
+                        image_data_url = (
+                            'data:image/jpeg;base64,'
+                            + base64.b64encode(fh.read()).decode('ascii')
+                        )
+        except Exception:
+            image_data_url = None
+        return jsonify(
+            {
+                'success': True,
+                'relative_path': relative_path,
+                'image_data_url': image_data_url,
+            }
+        )
     except ValueError as exc:
         return error_response(str(exc), 400)
     except Exception as exc:
@@ -327,6 +349,18 @@ def shutdown_application():
     logger.info('Application shutdown requested from %s', request.remote_addr)
     threading.Thread(target=_stop, daemon=True).start()
     return jsonify({'success': True, 'message': 'Приложение завершает работу'})
+
+
+@app.post('/api/client-log')
+def client_log():
+    """Write a browser-side error/report into the application log."""
+    body = request.get_json(silent=True) or {}
+    level = str(body.get('level') or 'error')[:20]
+    message = str(body.get('message') or '')[:4000]
+    source = str(body.get('source') or '')[:1000]
+    stack = str(body.get('stack') or '')[:12000]
+    logger.error('CLIENT %s: %s | source=%s | stack=%s', level, message, source, stack)
+    return jsonify({'success': True})
 
 
 @app.get('/api/storage/paths')

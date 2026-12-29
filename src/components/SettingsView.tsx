@@ -26,7 +26,7 @@ import {
   removeCamera,
   saveReference,
   shouldShowCameraSettings,
-  takeSnapshot,
+  takeSnapshotPreview,
   upsertCamera,
   type CameraCapabilities,
   type DiscoveredCamera,
@@ -165,6 +165,7 @@ export function SettingsView({ onSaved }: Props) {
   const [discoverPreview, setDiscoverPreview] = useState<{
     key: string;
     path: string | null;
+    dataUrl: string | null;
     loading: boolean;
     error: string | null;
   } | null>(null);
@@ -191,18 +192,31 @@ export function SettingsView({ onSaved }: Props) {
     const key = `${item.ip}|${item.source}|${item.capture_url}`;
     setSelectedDiscoveredKey(key);
     if (!item.capture_url) {
-      setDiscoverPreview({ key, path: null, loading: false, error: 'URL снимка не определён' });
+      setDiscoverPreview({
+        key,
+        path: null,
+        dataUrl: null,
+        loading: false,
+        error: 'URL снимка не определён',
+      });
       return;
     }
-    setDiscoverPreview({ key, path: null, loading: true, error: null });
+    setDiscoverPreview({ key, path: null, dataUrl: null, loading: true, error: null });
     try {
-      const path = await takeSnapshot({
+      const snapshot = await takeSnapshotPreview({
         captureUrl: item.capture_url,
         captureKind: item.capture_kind,
       });
+      const hasImage = Boolean(snapshot.path || snapshot.dataUrl);
       setDiscoverPreview((prev) =>
         prev && prev.key === key
-          ? { key, path, loading: false, error: path ? null : 'Снимок не получен' }
+          ? {
+              key,
+              path: snapshot.path,
+              dataUrl: snapshot.dataUrl,
+              loading: false,
+              error: hasImage ? null : 'Снимок не получен',
+            }
           : prev,
       );
     } catch (err: unknown) {
@@ -211,6 +225,7 @@ export function SettingsView({ onSaved }: Props) {
           ? {
               key,
               path: null,
+              dataUrl: null,
               loading: false,
               error: err instanceof Error ? err.message : 'Не удалось получить снимок',
             }
@@ -1646,9 +1661,9 @@ export function SettingsView({ onSaved }: Props) {
                             <div className="flex h-36 items-center justify-center text-xs text-slate-200">
                               Получаю снимок…
                             </div>
-                          ) : preview.path ? (
+                          ) : preview.dataUrl || preview.path ? (
                             <img
-                              src={photoUrl(preview.path) ?? ''}
+                              src={preview.dataUrl ?? photoUrl(preview.path) ?? ''}
                               alt="Снимок найденной камеры"
                               className="max-h-64 w-full object-contain"
                             />

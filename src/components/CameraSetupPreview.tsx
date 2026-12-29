@@ -3,7 +3,7 @@
  */
 import { useCallback, useMemo, useState } from 'react';
 import { Eye, Loader2, RefreshCw } from 'lucide-react';
-import { photoUrl, takeSnapshot, type CameraCapabilities } from '@/lib/cameras';
+import { photoUrl, takeSnapshotPreview, type CameraCapabilities } from '@/lib/cameras';
 import type { Camera, CameraRoi } from '@/lib/storage';
 
 interface Props {
@@ -42,6 +42,7 @@ export function CameraSetupPreview({
   className = '',
 }: Props) {
   const [previewPath, setPreviewPath] = useState<string | null>(null);
+  const [previewDataUrl, setPreviewDataUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [capturedAt, setCapturedAt] = useState<string | null>(null);
@@ -68,18 +69,20 @@ export function CameraSetupPreview({
     try {
       onBeforeCapture?.();
       // Always use the form URL so unsaved edits are tested (server prefers camera_id from DB).
-      const path = await takeSnapshot({
+      const snapshot = await takeSnapshotPreview({
         captureUrl: camera.capture_url,
         captureKind: camera.capture_kind,
       });
-      if (!path) {
+      if (!snapshot.path && !snapshot.dataUrl) {
         setError('Снимок не получен');
         return;
       }
-      setPreviewPath(path);
+      setPreviewPath(snapshot.path);
+      setPreviewDataUrl(snapshot.dataUrl);
       setCapturedAt(new Date().toLocaleTimeString('ru-RU'));
     } catch (err: unknown) {
       setPreviewPath(null);
+      setPreviewDataUrl(null);
       const message = err instanceof Error ? err.message : 'Не удалось получить снимок';
       if (/opencv|rtsp недоступен/i.test(message)) {
         setError(
@@ -93,7 +96,7 @@ export function CameraSetupPreview({
     }
   }, [camera.capture_url, camera.capture_kind, onBeforeCapture, opencvMissing]);
 
-  const src = photoUrl(previewPath);
+  const src = previewDataUrl ?? photoUrl(previewPath);
   const refNormal = photoUrl(camera.reference_normal_path);
   const refSpare = photoUrl(camera.reference_spare_path);
   const showRoi = camera.role === 'overview' && camera.roi && src;

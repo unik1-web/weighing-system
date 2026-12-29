@@ -322,15 +322,20 @@ export async function saveReference(
   }
 }
 
-export async function takeSnapshot(
-  cameraIdOrOpts:
-    | string
-    | {
-        cameraId?: string;
-        captureUrl?: string;
-        captureKind?: CaptureKind | string;
-      },
-): Promise<string | null> {
+export type SnapshotOptions =
+  | string
+  | {
+      cameraId?: string;
+      captureUrl?: string;
+      captureKind?: CaptureKind | string;
+    };
+
+export interface SnapshotPreviewResult {
+  path: string | null;
+  dataUrl: string | null;
+}
+
+function buildSnapshotBody(cameraIdOrOpts: SnapshotOptions): Record<string, string> {
   const opts =
     typeof cameraIdOrOpts === 'string'
       ? { cameraId: cameraIdOrOpts }
@@ -342,16 +347,32 @@ export async function takeSnapshot(
   if (!body.camera_id && !body.capture_url) {
     throw new Error('Укажите URL камеры или сохранённую камеру');
   }
+  return body;
+}
+
+export async function takeSnapshotPreview(
+  cameraIdOrOpts: SnapshotOptions,
+): Promise<SnapshotPreviewResult> {
+  const body = buildSnapshotBody(cameraIdOrOpts);
   try {
-    const result = await apiPost<{ success: boolean; relative_path?: string }>(
-      '/api/cameras/snapshot',
-      body,
-    );
-    return result.relative_path ?? null;
+    const result = await apiPost<{
+      success: boolean;
+      relative_path?: string;
+      image_data_url?: string | null;
+    }>('/api/cameras/snapshot', body);
+    return {
+      path: result.relative_path ?? null,
+      dataUrl: result.image_data_url ?? null,
+    };
   } catch (err) {
     logger.warn('cameras', 'snapshot failed', err);
     throw err;
   }
+}
+
+export async function takeSnapshot(cameraIdOrOpts: SnapshotOptions): Promise<string | null> {
+  const result = await takeSnapshotPreview(cameraIdOrOpts);
+  return result.path;
 }
 
 export interface DiscoveredCamera {
