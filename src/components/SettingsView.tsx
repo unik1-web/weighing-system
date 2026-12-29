@@ -18,6 +18,7 @@ import {
 import {
   CAMERA_ROLE_LABELS,
   createCameraDraft,
+  discoverCameras,
   enforceMaxCameras,
   fetchCapabilities,
   removeCamera,
@@ -25,6 +26,7 @@ import {
   shouldShowCameraSettings,
   upsertCamera,
   type CameraCapabilities,
+  type DiscoveredCamera,
 } from '@/lib/cameras';
 import { DRIVER_INPUT_MODE_LABELS, type DriverInputMode } from '@/lib/vehicle-resolve';
 import { getErrorMessage } from '@/lib/errors';
@@ -150,6 +152,12 @@ export function SettingsView({ onSaved }: Props) {
   const [cameras, setCameras] = useState<Camera[]>([]);
   const [cameraCaps, setCameraCaps] = useState<CameraCapabilities | null>(null);
   const [cameraBusyId, setCameraBusyId] = useState<string | null>(null);
+  const [discoverBusy, setDiscoverBusy] = useState(false);
+  const [discoveredCameras, setDiscoveredCameras] = useState<DiscoveredCamera[]>([]);
+  const [discoverError, setDiscoverError] = useState<string | null>(null);
+  const [discoverLogin, setDiscoverLogin] = useState('');
+  const [discoverPassword, setDiscoverPassword] = useState('');
+  const [discoverSubnet, setDiscoverSubnet] = useState('');
   const [activeSection, setActiveSection] = useState<SettingsSection>('general');
 
   const reloadSiteState = () => {
@@ -167,6 +175,51 @@ export function SettingsView({ onSaved }: Props) {
     setSwitchHistory(listSwitchHistory(site.id).slice().reverse().slice(0, 10));
     setSettings(SettingsStorage.getAppSettings());
     setCameras(CamerasStorage.forSite(site.id));
+  };
+
+  const handleDiscoverCameras = async () => {
+    setDiscoverBusy(true);
+    setDiscoverError(null);
+    try {
+      const found = await discoverCameras({
+        subnet: discoverSubnet.trim() || undefined,
+        username: discoverLogin.trim() || undefined,
+        password: discoverPassword || undefined,
+      });
+      setDiscoveredCameras(found);
+      if (found.length === 0) {
+        setDiscoverError('Камеры в сети не найдены');
+      }
+    } catch (err: unknown) {
+      setDiscoveredCameras([]);
+      setDiscoverError(
+        err instanceof Error ? err.message : 'Не удалось выполнить поиск камер',
+      );
+    } finally {
+      setDiscoverBusy(false);
+    }
+  };
+
+  const handleAddDiscoveredCamera = (item: DiscoveredCamera) => {
+    if (!siteId || !item.capture_url || !enforceMaxCameras(siteId)) return;
+    const draft = createCameraDraft(siteId, 'overview');
+    const kind: CaptureKind = item.capture_kind === 'rtsp' ? 'rtsp' : 'http_snapshot';
+    const camera: Camera = {
+      ...draft,
+      name: item.name || `Камера ${item.ip}`,
+      capture_url: item.capture_url,
+      capture_kind: kind,
+    };
+    try {
+      upsertCamera(camera);
+    } catch {
+      /* лимит камер проверяется отдельно */
+    }
+    setCameras((prev) => [...prev, camera]);
+    setDiscoveredCameras((prev) =>
+      prev.filter((x) => !(x.ip === item.ip && x.capture_url === item.capture_url)),
+    );
+    setSaved(false);
   };
 
   useEffect(() => {
@@ -1438,6 +1491,79 @@ export function SettingsView({ onSaved }: Props) {
           >
             Добавить камеру
           </button>
+
+          <div className="rounded-xl border border-slate-200 p-3 space-y-2">
+            <div className="grid gap-2 sm:grid-cols-3">
+              <div>
+                <label className={labelClass}>Логин камеры (необязательно)</label>
+                <input
+                  type="text"
+                  value={discoverLogin}
+                  onChange={(e) => setDiscoverLogin(e.target.value)}
+                  placeholder="admin"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Пароль камеры (необязательно)</label>
+                <input
+                  type="password"
+                  value={discoverPassword}
+                  onChange={(e) => setDiscoverPassword(e.target.value)}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Подсеть (необязательно)</label>
+                <input
+                  type="text"
+                  value={discoverSubnet}
+                  onChange={(e) => setDiscoverSubnet(e.target.value)}
+                  placeholder="192.168.1.0/24"
+                  className={inputClass}
+                />
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={discoverBusy}
+              onClick={handleDiscoverCameras}
+              className="rounded-lg border border-blue-200 px-4 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-50"
+            >
+              {discoverBusy ? 'Ищу камеры в сети…' : 'Найти камеры в сети'}
+            </button>
+            {discoverError && (
+              <p className="text-xs text-rose-600">{discoverError}</p>
+            )}
+            {discoveredCameras.length > 0 && (
+              <div className="space-y-1">
+                <p className="text-xs text-slate-500">
+                  Найдено камер: {discoveredCameras.length}. Поиск идёт по ONVIF WS-Discovery и HTTP-снимкам в локальной подсети.
+                </p>
+                {discoveredCameras.map((item) => (
+                  <div
+                    key={`${item.ip}|${item.source}|${item.capture_url}`}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 px-2 py-1.5 text-xs"
+                  >
+                    <span className="min-w-0 break-all">
+                      <span className="font-medium">{item.name || item.ip}</span>{' '}
+                      <span className="text-slate-500">
+                        [{item.source === 'onvif' ? 'ONVIF' : 'HTTP'}] {item.capture_url || 'URL снимка не определён — попробуйте указать логин и пароль'}
+                      </span>
+                    </span>
+                    <button
+                      type="button"
+                      disabled={!item.capture_url || !siteId || !enforceMaxCameras(siteId)}
+                      onClick={() => handleAddDiscoveredCamera(item)}
+                      className="rounded-lg border border-emerald-200 px-2 py-1 text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
+                    >
+                      Добавить
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       )}
 

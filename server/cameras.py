@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
+import html
 import io
+import ipaddress
 import logging
 import os
+import socket
+import time
 import uuid
+import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor, wait
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import quote, urlsplit, urlunsplit
 
 import requests
 
@@ -726,3 +734,479 @@ def capabilities() -> dict[str, Any]:
         'photo_root': PHOTO_SUBDIR,
         'opencv_available': _opencv_available(),
     }
+
+
+# ---------------------------------------------------------------------------
+# Camera auto-discovery: ONVIF WS-Discovery + HTTP snapshot subnet scan
+# ---------------------------------------------------------------------------
+
+ONVIF_WS_ADDR = ('239.255.255.250', 3702)
+ONVIF_WS_TIMEOUT = 2.0
+DISCOVERY_DEFAULT_TIMEOUT = 0.4
+DISCOVERY_MAX_TIMEOUT = 3.0
+DISCOVERY_MAX_HOSTS = 254
+SUBNET_SCAN_PORTS = (80, 81, 8080, 8000, 88)
+SNAPSHOT_PATHS = (
+    '/snapshot.jpg',
+    '/cgi-bin/snapshot.cgi',
+    '/ISAPI/Streaming/channels/101/picture',
+    '/axis-cgi/jpg/image.cgi',
+    '/onvif-http/snapshot?Profile_1',
+    '/snap.jpg',
+    '/image/jpeg.cgi',
+    '/liveimg.jpg',
+    '/tmpfs/1.jpg',
+)
+
+
+def _xml_local(tag: str) -> str:
+    return str(tag).rsplit('}', 1)[-1]
+
+
+def _local_ipv4_subnets() -> list[str]:
+    """Best-effort list of private IPv4 /24 subnets the host is attached to."""
+    ips: set[str] = set()
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ips.add(info[4][0])
+    except OSError:
+        pass
+    try:
+        probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            probe.connect(('8.8.8.8', 80))
+            ips.add(probe.getsockname()[0])
+        finally:
+            probe.close()
+    except OSError:
+        pass
+    nets: list[str] = []
+    for ip in sorted(ips):
+        try:
+            addr = ipaddress.ip_address(ip)
+        except ValueError:
+            continue
+        if addr.is_loopback or not addr.is_private:
+            continue
+        text = str(ipaddress.ip_network(f'{ip}/24', strict=False))
+        if text not in nets:
+            nets.append(text)
+    return nets
+
+
+def _normalize_scan_subnets(subnet: str | None) -> list[str]:
+    """Validate an optional user subnet (private IPv4, max /24) or use local ones."""
+    if subnet is None or str(subnet).strip() == '':
+        return _local_ipv4_subnets()
+    raw = str(subnet).strip()
+    if '/' not in raw:
+        raw = raw + '/24'
+    try:
+        net = ipaddress.ip_network(raw, strict=False)
+    except ValueError as exc:
+        raise ValueError(f'Некорректная подсеть: {subnet}') from exc
+    if net.version != 4:
+        raise ValueError('Поддерживаются только IPv4-подсети')
+    if not net.is_private:
+        raise ValueError('Подсеть должна быть частной (10.0.0.0/8, 172.16.0.0/12 или 192.168.0.0/16)')
+    if net.num_addresses > 256:
+        raise ValueError('Слишком большая подсеть: поддерживается не больше /24 (256 адресов)')
+    return [str(net)]
+
+
+def _ws_discovery_probe() -> bytes:
+    message_id = f'uuid:{uuid.uuid4()}'
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<e:Envelope xmlns:e="http://www.w3.org/2003/05/soap-envelope" '
+        'xmlns:w="http://schemas.xmlsoap.org/ws/2004/08/addressing" '
+        'xmlns:d="http://schemas.xmlsoap.org/ws/2005/04/discovery" '
+        'xmlns:dn="http://www.onvif.org/ver10/network/wsdl">'
+        '<e:Header>'
+        f'<w:MessageID>{message_id}</w:MessageID>'
+        '<w:To e:mustUnderstand="true">urn:schemas-xmlsoap-org:ws:2005:04:discovery</w:To>'
+        '<w:Action e:mustUnderstand="true">http://schemas.xmlsoap.org/ws/2005/04/discovery/Probe</w:Action>'
+        '</e:Header>'
+        '<e:Body><d:Probe><d:Types>dn:NetworkVideoTransmitter</d:Types></d:Probe></e:Body>'
+        '</e:Envelope>'
+    )
+    return xml.encode('utf-8')
+
+
+def _parse_ws_discovery_matches(xml_text: str) -> list[dict[str, Any]]:
+    """Extract ProbeMatch devices from a WS-Discovery SOAP response."""
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:
+        return []
+    devices: list[dict[str, Any]] = []
+    for node in root.iter():
+        if _xml_local(node.tag) != 'ProbeMatch':
+            continue
+        xaddrs: list[str] = []
+        scopes: list[str] = []
+        device_types = ''
+        endpoint = ''
+        for child in node:
+            name = _xml_local(child.tag)
+            text = (child.text or '').strip()
+            if name == 'XAddrs':
+                xaddrs = [x for x in text.split() if x]
+            elif name == 'Scopes':
+                scopes = [s for s in text.split() if s]
+            elif name == 'Types':
+                device_types = text
+            elif name == 'EndpointReference':
+                for sub in child:
+                    if _xml_local(sub.tag) == 'Address':
+                        endpoint = (sub.text or '').strip()
+        camera_name = ''
+        hardware = ''
+        for scope in scopes:
+            if '/name/' in scope:
+                camera_name = scope.split('/name/', 1)[1].strip('/')
+            elif '/hardware/' in scope:
+                hardware = scope.split('/hardware/', 1)[1].strip('/')
+        if not xaddrs:
+            continue
+        devices.append({
+            'xaddrs': xaddrs,
+            'scopes': scopes,
+            'types': device_types,
+            'endpoint': endpoint,
+            'name': camera_name or hardware or 'ONVIF-камера',
+            'hardware': hardware,
+        })
+    return devices
+
+
+def _ws_discover_onvif(timeout: float = ONVIF_WS_TIMEOUT) -> list[dict[str, Any]]:
+    probe = _ws_discovery_probe()
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    found: list[dict[str, Any]] = []
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.settimeout(0.4)
+        sock.sendto(probe, ONVIF_WS_ADDR)
+        deadline = time.monotonic() + max(0.5, timeout)
+        while time.monotonic() < deadline:
+            try:
+                data, addr = sock.recvfrom(65535)
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            for dev in _parse_ws_discovery_matches(data.decode('utf-8', errors='ignore')):
+                dev['ip'] = addr[0]
+                found.append(dev)
+    except OSError as exc:
+        logger.debug('WS-Discovery failed: %s', exc)
+    finally:
+        sock.close()
+    unique: dict[str, dict[str, Any]] = {}
+    for dev in found:
+        key = dev['xaddrs'][0] if dev.get('xaddrs') else str(dev.get('ip', ''))
+        if key not in unique:
+            unique[key] = dev
+    return list(unique.values())
+
+
+def _url_with_credentials(url: str, username: str | None, password: str | None) -> str:
+    if not username:
+        return url
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return url
+    if not parts.scheme or not parts.netloc or '@' in parts.netloc:
+        return url
+    auth = f'{quote(username, safe="")}:{quote(password or "", safe="")}@'
+    return urlunsplit((parts.scheme, auth + parts.netloc, parts.path, parts.query, parts.fragment))
+
+
+def _onvif_soap_request(
+    url: str,
+    action: str,
+    body_xml: str,
+    username: str | None,
+    password: str | None,
+    timeout: float,
+) -> str | None:
+    header = ''
+    if username:
+        nonce = os.urandom(16)
+        created = datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+        digest = base64.b64encode(
+            hashlib.sha1(nonce + created.encode('utf-8') + (password or '').encode('utf-8')).digest()
+        ).decode('ascii')
+        nonce_b64 = base64.b64encode(nonce).decode('ascii')
+        header = (
+            '<s:Header><Security s:mustUnderstand="1" '
+            'xmlns="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd">'
+            f'<UsernameToken><Username>{html.escape(username)}</Username>'
+            '<Password Type="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordDigest">'
+            f'{digest}</Password>'
+            '<Nonce EncodingType="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-soap-message-security-1.0#Base64Binary">'
+            f'{nonce_b64}</Nonce>'
+            f'<Created>{created}</Created>'
+            '</UsernameToken></Security></s:Header>'
+        )
+    envelope = (
+        '<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope">'
+        + header
+        + f'<s:Body>{body_xml}</s:Body></s:Envelope>'
+    )
+    content_type = 'application/soap+xml; charset=utf-8'
+    if action:
+        content_type += f'; action="{action}"'
+    response = requests.post(
+        url,
+        data=envelope.encode('utf-8'),
+        headers={'Content-Type': content_type},
+        timeout=(timeout, timeout + 2.0),
+    )
+    response.raise_for_status()
+    return response.text
+
+
+def _onvif_snapshot_uri(
+    device_url: str,
+    username: str | None,
+    password: str | None,
+    timeout: float,
+) -> str | None:
+    """Best-effort ONVIF GetSnapshotUri: GetCapabilities -> GetProfiles -> GetSnapshotUri."""
+    if not device_url:
+        return None
+    try:
+        caps = _onvif_soap_request(
+            device_url,
+            'http://www.onvif.org/ver10/device/wsdl/GetCapabilities',
+            '<tds:GetCapabilities xmlns:tds="http://www.onvif.org/ver10/device/wsdl">'
+            '<tds:Category>All</tds:Category></tds:GetCapabilities>',
+            username,
+            password,
+            timeout,
+        )
+        media_url = ''
+        if caps:
+            root = ET.fromstring(caps)
+            for node in root.iter():
+                if _xml_local(node.tag) != 'Media':
+                    continue
+                for sub in node:
+                    if _xml_local(sub.tag) == 'XAddr' and sub.text:
+                        media_url = sub.text.strip()
+                        break
+                if media_url:
+                    break
+        if not media_url:
+            return None
+        profiles = _onvif_soap_request(
+            media_url,
+            'http://www.onvif.org/ver10/media/wsdl/GetProfiles',
+            '<trt:GetProfiles xmlns:trt="http://www.onvif.org/ver10/media/wsdl"/>',
+            username,
+            password,
+            timeout,
+        )
+        token = ''
+        if profiles:
+            root = ET.fromstring(profiles)
+            for node in root.iter():
+                if _xml_local(node.tag) == 'Profiles':
+                    token = (node.attrib.get('token') or '').strip()
+                    if token:
+                        break
+        if not token:
+            return None
+        snap = _onvif_soap_request(
+            media_url,
+            'http://www.onvif.org/ver10/media/wsdl/GetSnapshotUri',
+            '<trt:GetSnapshotUri xmlns:trt="http://www.onvif.org/ver10/media/wsdl">'
+            f'<trt:ProfileToken>{html.escape(token)}</trt:ProfileToken></trt:GetSnapshotUri>',
+            username,
+            password,
+            timeout,
+        )
+        if snap:
+            root = ET.fromstring(snap)
+            for node in root.iter():
+                if _xml_local(node.tag) == 'Uri' and node.text and node.text.strip():
+                    return node.text.strip()
+    except Exception as exc:
+        logger.debug('ONVIF snapshot uri failed for %s: %s', device_url, exc)
+    return None
+
+
+def _probe_snapshot_url(url: str, timeout: float) -> bool:
+    """Return True when URL answers with a JPEG image."""
+    try:
+        resp = requests.get(
+            url,
+            timeout=(max(0.2, timeout), max(0.3, timeout) + 0.7),
+            stream=True,
+        )
+    except Exception:
+        return False
+    try:
+        if resp.status_code != 200:
+            return False
+        content_type = (resp.headers.get('Content-Type') or '').lower()
+        try:
+            chunk = next(resp.iter_content(64), b'') or b''
+        except Exception:
+            chunk = b''
+        if chunk[:2] == b'\xff\xd8':
+            return True
+        return 'jpeg' in content_type or 'jpg' in content_type
+    finally:
+        try:
+            resp.close()
+        except Exception:
+            pass
+
+
+def _build_camera_url(
+    host: str,
+    port: int,
+    path: str,
+    username: str | None,
+    password: str | None,
+) -> str:
+    auth = ''
+    if username:
+        auth = f'{quote(username, safe="")}:{quote(password or "", safe="")}@'
+    port_part = '' if port == 80 else f':{port}'
+    return f'http://{auth}{host}{port_part}{path}'
+
+
+def _scan_host_camera(
+    ip: str,
+    timeout: float,
+    username: str | None,
+    password: str | None,
+) -> dict[str, Any] | None:
+    for port in SUBNET_SCAN_PORTS:
+        try:
+            with socket.create_connection((ip, port), timeout=timeout):
+                pass
+        except OSError:
+            continue
+        for path in SNAPSHOT_PATHS:
+            url = _build_camera_url(ip, port, path, username, password)
+            if _probe_snapshot_url(url, timeout):
+                return {
+                    'ip': ip,
+                    'source': 'subnet',
+                    'name': f'Камера {ip}',
+                    'capture_url': url,
+                    'capture_kind': 'http_snapshot',
+                }
+    return None
+
+
+def _subnet_hosts(subnets: list[str]) -> list[str]:
+    hosts: list[str] = []
+    for subnet in subnets:
+        try:
+            net = ipaddress.ip_network(subnet, strict=False)
+        except ValueError:
+            continue
+        for addr in net.hosts():
+            text = str(addr)
+            if text not in hosts:
+                hosts.append(text)
+                if len(hosts) >= DISCOVERY_MAX_HOSTS:
+                    return hosts
+    return hosts
+
+
+def discover_cameras(
+    subnet: str | None = None,
+    timeout: float | None = None,
+    username: str | None = None,
+    password: str | None = None,
+) -> dict[str, Any]:
+    """Discover IP cameras: ONVIF WS-Discovery + HTTP snapshot scan of private subnets."""
+    if timeout is None:
+        per_host_timeout = DISCOVERY_DEFAULT_TIMEOUT
+    else:
+        try:
+            per_host_timeout = float(timeout)
+        except (TypeError, ValueError) as exc:
+            raise ValueError('Некорректный timeout') from exc
+        per_host_timeout = max(0.2, min(per_host_timeout, DISCOVERY_MAX_TIMEOUT))
+    user = (username or '').strip() or None
+    pwd = password if password is not None else None
+    subnets = _normalize_scan_subnets(subnet)
+
+    found: list[dict[str, Any]] = []
+    seen_urls: set[str] = set()
+    by_ip: dict[str, dict[str, Any]] = {}
+
+    # 1) ONVIF WS-Discovery (UDP multicast)
+    try:
+        for dev in _ws_discover_onvif(ONVIF_WS_TIMEOUT):
+            xaddrs = dev.get('xaddrs') or []
+            device_url = xaddrs[0] if xaddrs else ''
+            snapshot_uri = (
+                _onvif_snapshot_uri(device_url, user, pwd, per_host_timeout) if device_url else None
+            )
+            if snapshot_uri:
+                snapshot_uri = _url_with_credentials(snapshot_uri, user, pwd)
+            ip = dev.get('ip') or ''
+            if ip in by_ip:
+                continue
+            item = {
+                'ip': ip,
+                'source': 'onvif',
+                'name': dev.get('name') or f'ONVIF-камера {ip}',
+                'capture_url': snapshot_uri or '',
+                'capture_kind': 'http_snapshot',
+                'onvif_url': device_url,
+                'needs_auth': not bool(snapshot_uri),
+            }
+            if snapshot_uri:
+                if snapshot_uri in seen_urls:
+                    continue
+                seen_urls.add(snapshot_uri)
+            by_ip[ip] = item
+            found.append(item)
+    except Exception as exc:
+        logger.warning('ONVIF discovery failed: %s', exc)
+
+    # 2) HTTP snapshot scan across local private /24 subnets
+    hosts = _subnet_hosts(subnets)
+    if hosts:
+        workers = min(64, max(8, len(hosts)))
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = [pool.submit(_scan_host_camera, h, per_host_timeout, user, pwd) for h in hosts]
+            for fut in futures:
+                try:
+                    res = fut.result(timeout=per_host_timeout + 8.0)
+                except Exception:
+                    res = None
+                if not res or res['capture_url'] in seen_urls:
+                    continue
+                ip = res['ip']
+                if ip in by_ip:
+                    existing = by_ip[ip]
+                    if not existing.get('capture_url'):
+                        existing['capture_url'] = res['capture_url']
+                        existing['capture_kind'] = res['capture_kind']
+                        existing['needs_auth'] = False
+                        seen_urls.add(res['capture_url'])
+                    continue
+                by_ip[ip] = res
+                found.append(res)
+                seen_urls.add(res['capture_url'])
+
+    def _sort_key(item: dict[str, Any]) -> tuple[int, int]:
+        try:
+            return (0, int(ipaddress.ip_address(item.get('ip') or '0.0.0.0')))
+        except ValueError:
+            return (1, 0)
+
+    found.sort(key=_sort_key)
+    return {'found': found, 'subnets': subnets}

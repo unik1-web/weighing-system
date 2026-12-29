@@ -252,6 +252,30 @@ def cameras_snapshot():
         return error_response(f'Ошибка снимка: {exc}')
 
 
+@app.post('/api/cameras/discover')
+def cameras_discover():
+    body = request.get_json(silent=True) or {}
+    subnet = body.get('subnet')
+    timeout = body.get('timeout')
+    username = body.get('username')
+    password = body.get('password')
+    try:
+        import cameras as cameras_mod
+
+        result = cameras_mod.discover_cameras(
+            subnet=str(subnet) if subnet not in (None, '') else None,
+            timeout=timeout,
+            username=str(username) if username else None,
+            password=str(password) if password is not None else None,
+        )
+        return jsonify({'success': True, **result})
+    except ValueError as exc:
+        return error_response(str(exc), 400)
+    except Exception as exc:
+        logger.exception('cameras discover failed')
+        return error_response(f'Ошибка поиска камер: {exc}')
+
+
 @app.post('/api/cameras/reference')
 def cameras_reference():
     body = request.get_json(silent=True) or {}

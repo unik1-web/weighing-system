@@ -354,6 +354,44 @@ export async function takeSnapshot(
   }
 }
 
+export interface DiscoveredCamera {
+  ip: string;
+  source: 'onvif' | 'subnet';
+  name: string;
+  capture_url: string;
+  capture_kind: CaptureKind | string;
+  onvif_url?: string;
+  needs_auth?: boolean;
+}
+
+export interface DiscoverCamerasOptions {
+  subnet?: string;
+  timeout?: number;
+  username?: string;
+  password?: string;
+}
+
+/** Find IP cameras in the local network (ONVIF WS-Discovery + HTTP snapshot scan). */
+export async function discoverCameras(
+  options: DiscoverCamerasOptions = {},
+): Promise<DiscoveredCamera[]> {
+  const body: Record<string, unknown> = {};
+  if (options.subnet?.trim()) body.subnet = options.subnet.trim();
+  if (options.timeout != null) body.timeout = options.timeout;
+  if (options.username?.trim()) body.username = options.username.trim();
+  if (options.password) body.password = options.password;
+  try {
+    const result = await apiPost<{ success: boolean; found?: DiscoveredCamera[] }>(
+      '/api/cameras/discover',
+      body,
+    );
+    return result.found ?? [];
+  } catch (err) {
+    logger.warn('cameras', 'discover failed', err);
+    throw err;
+  }
+}
+
 /**
  * Whether settings UI for cameras should be shown.
  * Always true: HTTP snapshot is always available, and hiding the block when

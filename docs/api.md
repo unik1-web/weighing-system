@@ -115,6 +115,7 @@
 | `GET` | `/api/cameras/capabilities` | — | `{ success, capture_available, backends, video_enabled, photo_root, opencv_available? }` |
 | `POST` | `/api/cameras/capture` | `{ ticket_id, phase: "gross"\|"tare", site_id? }` | `{ success, photos[], stubs }` — пишет файлы + `ticket_photos` + stubs |
 | `POST` | `/api/cameras/snapshot` | `{ camera_id }` или `{ capture_url, capture_kind? }` | `{ success, relative_path }` во временный `Photo/tmp/` |
+| `POST` | `/api/cameras/discover` | `{ subnet?, timeout?, username?, password? }` | `{ success, found[], subnets[] }` — ONVIF WS-Discovery + HTTP-snapshot скан частных подсетей /24 |
 | `POST` | `/api/cameras/reference` | `{ camera_id, mode: "normal"\|"spare" }` | Снимок эталона → `Photo/refs/…`; `{ success, camera }` |
 | `GET` | `/api/cameras/photo` | `path` (относительный от app root, только под `Photo/`) | `image/jpeg` или 404; path traversal → 400 |
 
