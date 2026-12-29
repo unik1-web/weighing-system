@@ -913,10 +913,14 @@ def serve_frontend(path: str):
 
 
 if __name__ == '__main__':
+    import socket
+
     host = os.environ.get('HOST', '127.0.0.1')
     port = int(os.environ.get('PORT', '5001'))
     debug = os.environ.get('FLASK_DEBUG', '').lower() in ('1', 'true', 'yes')
     url = f'http://{host}:{port}'
+    browse_host = '127.0.0.1' if host in ('', '0.0.0.0', '::') else host
+    browse_url = f'http://{browse_host}:{port}'
 
     if frontend_available():
         logger.info('Serving frontend from %s', DIST_DIR)
@@ -925,7 +929,18 @@ if __name__ == '__main__':
 
     logger.info('Starting weighing-system on %s', url)
     logger.info('API browse endpoint: %s/api/browse', url)
+
+    def _open_browser_when_ready() -> None:
+        deadline = time.monotonic() + 60.0
+        while time.monotonic() < deadline:
+            try:
+                with socket.create_connection((browse_host, port), timeout=0.3):
+                    webbrowser.open(browse_url)
+                    return
+            except OSError:
+                time.sleep(0.15)
+
     if frontend_available() and os.environ.get('OPEN_BROWSER', '1') not in ('0', 'false', 'no'):
-        webbrowser.open(url)
+        threading.Thread(target=_open_browser_when_ready, daemon=True).start()
 
     app.run(host=host, port=port, debug=debug)
