@@ -917,6 +917,42 @@ def wa_import_dictionaries():
         return error_response(f'Ошибка импорта справочников WA: {exc}')
 
 
+def _apply_no_cache(response):
+    response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate'
+    response.headers['Pragma'] = 'no-cache'
+    response.headers['Expires'] = '0'
+    return response
+
+
+def _stale_main_asset_fallback(path: str):
+    """Map a stale hashed entry asset to the current build's single bundle.
+
+    A browser tab or restored session may keep an old index.html that points
+    to ``/assets/index-<old-hash>.js``. Serving index.html for that URL (the
+    SPA fallback) makes the browser execute HTML as a module and leaves a
+    blank page until F5. Serve the current bundle instead so old tabs recover.
+    """
+    if not path.startswith('assets/'):
+        return None
+    name = path[len('assets/'):]
+    if not name or '/' in name or '\\' in name or not name.startswith('index-'):
+        return None
+    ext = os.path.splitext(name)[1].lower()
+    if ext not in ('.js', '.css'):
+        return None
+    assets_dir = os.path.join(DIST_DIR, 'assets')
+    try:
+        candidates = sorted(
+            item for item in os.listdir(assets_dir)
+            if item.startswith('index-') and item.lower().endswith(ext)
+        )
+    except OSError:
+        return None
+    if len(candidates) != 1:
+        return None
+    return f'assets/{candidates[0]}'
+
+
 @app.route('/', defaults={'path': ''})
 @app.route('/<path:path>')
 def serve_frontend(path: str):
@@ -933,17 +969,16 @@ def serve_frontend(path: str):
     if path:
         asset_path = os.path.join(DIST_DIR, path)
         if os.path.isfile(asset_path):
-            response = send_from_directory(DIST_DIR, path)
-            response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate'
-            response.headers['Pragma'] = 'no-cache'
-            response.headers['Expires'] = '0'
-            return response
+            return _apply_no_cache(send_from_directory(DIST_DIR, path))
+        if path.startswith('assets/'):
+            fallback = _stale_main_asset_fallback(path)
+            if fallback:
+                logger.info('Serving %s for stale asset reference %s', fallback, path)
+                return _apply_no_cache(send_from_directory(DIST_DIR, fallback))
+            response = app.response_class('Asset not found', status=404, mimetype='text/plain')
+            return _apply_no_cache(response)
 
-    response = send_from_directory(DIST_DIR, 'index.html')
-    response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate'
-    response.headers['Pragma'] = 'no-cache'
-    response.headers['Expires'] = '0'
-    return response
+    return _apply_no_cache(send_from_directory(DIST_DIR, 'index.html'))
 
 
 if __name__ == '__main__':
