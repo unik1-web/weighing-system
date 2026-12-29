@@ -408,6 +408,93 @@ def _ensure_camera_tables(connection: sqlite3.Connection) -> None:
             ON ticket_photos(ticket_id, phase, created_at)
         '''
     )
+    _rebuild_legacy_table(
+        connection,
+        'cameras',
+        CAMERA_COLUMNS,
+        '''
+        CREATE TABLE cameras (
+            id TEXT PRIMARY KEY,
+            site_id TEXT NOT NULL,
+            role TEXT NOT NULL,
+            name TEXT NOT NULL,
+            capture_url TEXT NOT NULL DEFAULT '',
+            capture_kind TEXT NOT NULL DEFAULT 'auto',
+            enabled INTEGER NOT NULL DEFAULT 1,
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            roi_json TEXT,
+            reference_normal_path TEXT,
+            reference_spare_path TEXT,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (site_id) REFERENCES sites(id)
+        )
+        ''',
+        [('idx_cameras_site', 'CREATE INDEX IF NOT EXISTS idx_cameras_site ON cameras(site_id, sort_order)')],
+    )
+    _rebuild_legacy_table(
+        connection,
+        'ticket_photos',
+        TICKET_PHOTO_COLUMNS,
+        '''
+        CREATE TABLE ticket_photos (
+            id TEXT PRIMARY KEY,
+            ticket_id TEXT NOT NULL,
+            phase TEXT NOT NULL,
+            camera_id TEXT,
+            camera_role TEXT NOT NULL,
+            relative_path TEXT,
+            status TEXT NOT NULL,
+            error_message TEXT,
+            camera_mode TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (ticket_id) REFERENCES weighing_tickets(id)
+        )
+        ''',
+        [('idx_ticket_photos_ticket', 'CREATE INDEX IF NOT EXISTS idx_ticket_photos_ticket ON ticket_photos(ticket_id, phase, created_at)')],
+    )
+
+
+def _rebuild_legacy_table(
+    connection: sqlite3.Connection,
+    table: str,
+    columns: list[str],
+    create_sql: str,
+    indexes: list[tuple[str, str]],
+) -> None:
+    """Rebuild a table with legacy extra columns (e.g. NOT NULL updated_at) to canonical schema."""
+    info = connection.execute(f'PRAGMA table_info({table})').fetchall()
+    if not info:
+        return
+    existing = [row[1] for row in info]
+    if set(existing) <= set(columns):
+        return
+    legacy = f'{table}_legacy_old'
+    fk_on = False
+    try:
+        fk_on = bool(connection.execute('PRAGMA foreign_keys').fetchone()[0])
+    except Exception:
+        pass
+    if fk_on:
+        try:
+            connection.execute('PRAGMA foreign_keys = OFF')
+        except Exception:
+            fk_on = False
+    try:
+        connection.execute(f'DROP TABLE IF EXISTS {legacy}')
+        connection.execute(f'ALTER TABLE {table} RENAME TO {legacy}')
+        for index_name, _ in indexes:
+            connection.execute(f'DROP INDEX IF EXISTS {index_name}')
+        connection.execute(create_sql)
+        col_list = ', '.join(columns)
+        connection.execute(f'INSERT INTO {table} ({col_list}) SELECT {col_list} FROM {legacy}')
+        connection.execute(f'DROP TABLE {legacy}')
+        for _, index_sql in indexes:
+            connection.execute(index_sql)
+    finally:
+        if fk_on:
+            if connection.in_transaction:
+                connection.commit()
+            connection.execute('PRAGMA foreign_keys = ON')
 
 
 def init_schema(connection: sqlite3.Connection) -> None:
