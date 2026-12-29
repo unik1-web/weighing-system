@@ -3,8 +3,22 @@
 import socket
 import threading
 import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import launcher
+
+
+class _OkHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = b'{"active_year":"2026","app_root":"C:\\\\app","success":true}'
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
 
 
 def test_local_url_replaces_wildcard_host():
@@ -18,6 +32,18 @@ def test_app_running_false_for_unused_port():
         sock.bind(('127.0.0.1', 0))
         port = sock.getsockname()[1]
     assert launcher._app_running(f'http://127.0.0.1:{port}') is False
+
+
+def test_app_running_true_when_json_success_far_in_body():
+    server = HTTPServer(('127.0.0.1', 0), _OkHandler)
+    port = server.server_address[1]
+    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker.start()
+    try:
+        assert launcher._app_running(f'http://127.0.0.1:{port}') is True
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def test_open_browser_when_ready_waits_for_listening_port(monkeypatch):

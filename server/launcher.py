@@ -1,6 +1,7 @@
 """Entry point for the packaged Windows build (PyInstaller)."""
 from __future__ import annotations
 
+import json
 import multiprocessing
 import os
 import socket
@@ -33,8 +34,10 @@ def _port_open(host: str, port: int) -> bool:
 def _app_running(url: str) -> bool:
     try:
         with urllib.request.urlopen(f'{url}/api/storage/paths', timeout=1.5) as response:
-            body = response.read(200)
-            return response.status == 200 and b'"success":true' in body.replace(b' ', b'')
+            if response.status != 200:
+                return False
+            payload = json.loads(response.read().decode('utf-8', errors='replace'))
+            return isinstance(payload, dict) and payload.get('success') is True
     except Exception:
         return False
 
