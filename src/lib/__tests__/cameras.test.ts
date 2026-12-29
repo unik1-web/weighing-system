@@ -9,6 +9,7 @@ import {
   CAMERA_ROLE_LABELS,
   createCameraDraft,
   enforceMaxCameras,
+  isDiscoveredCameraConfigured,
   photoUrl,
   shouldShowCameraSettings,
   triggerCaptureAfterSave,
@@ -293,5 +294,51 @@ describe('cameras domain', () => {
       message: 'Фото для талона не сохранены: backend не вернул результат захвата',
     });
     expect(resumeMock).toHaveBeenCalled();
+  });
+});
+
+describe('isDiscoveredCameraConfigured', () => {
+  const configured = [
+    { capture_url: 'http://admin:pass@192.168.1.64/snapshot.jpg' },
+    { capture_url: 'rtsp://192.168.1.70:554/Streaming/Channels/101' },
+  ];
+
+  it('matches by exact capture URL', () => {
+    expect(
+      isDiscoveredCameraConfigured(
+        { ip: '10.0.0.5', capture_url: 'http://admin:pass@192.168.1.64/snapshot.jpg' },
+        configured,
+      ),
+    ).toBe(true);
+  });
+
+  it('matches by host even when credentials or path differ', () => {
+    expect(
+      isDiscoveredCameraConfigured(
+        { ip: '192.168.1.64', capture_url: 'http://192.168.1.64/cgi-bin/snapshot.cgi' },
+        configured,
+      ),
+    ).toBe(true);
+    expect(
+      isDiscoveredCameraConfigured(
+        { ip: '192.168.1.70', capture_url: 'rtsp://192.168.1.70:554/stream1' },
+        configured,
+      ),
+    ).toBe(true);
+  });
+
+  it('does not match other hosts or empty camera URLs', () => {
+    expect(
+      isDiscoveredCameraConfigured(
+        { ip: '192.168.1.99', capture_url: 'http://192.168.1.99/snapshot.jpg' },
+        configured,
+      ),
+    ).toBe(false);
+    expect(
+      isDiscoveredCameraConfigured(
+        { ip: '192.168.1.64', capture_url: 'http://192.168.1.64/snapshot.jpg' },
+        [{ capture_url: '' }],
+      ),
+    ).toBe(false);
   });
 });

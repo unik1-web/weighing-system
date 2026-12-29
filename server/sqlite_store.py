@@ -307,6 +307,59 @@ def _ensure_site_tables(connection: sqlite3.Connection) -> None:
             ON site_scale_switches(site_id, at)
         '''
     )
+    _migrate_site_runtime_table(connection)
+
+
+def _migrate_site_runtime_table(connection: sqlite3.Connection) -> None:
+    """Rebuild legacy site_runtime (updated_at NOT NULL, last_switch_*) to canonical columns."""
+    info = connection.execute('PRAGMA table_info(site_runtime)').fetchall()
+    if not info:
+        return
+    cols = {row[1] for row in info}
+    if cols <= set(SITE_RUNTIME_COLUMNS):
+        return
+    candidates = {
+        'site_id': ('site_id',),
+        'active_scale_set': ('active_scale_set',),
+        'camera_mode': ('camera_mode',),
+        'anpr_mode': ('anpr_mode',),
+        'switch_reason': ('switch_reason', 'last_switch_reason'),
+        'switch_by_operator_id': ('switch_by_operator_id', 'last_switch_operator_id'),
+        'switch_by_operator_name': ('switch_by_operator_name', 'last_switch_operator_name'),
+        'switch_at': ('switch_at', 'last_switch_at'),
+    }
+    exprs = []
+    for column in SITE_RUNTIME_COLUMNS:
+        available = [c for c in candidates[column] if c in cols]
+        if len(available) == 1:
+            exprs.append(f'"{available[0]}"')
+        elif available:
+            exprs.append('COALESCE(' + ', '.join(f'"{c}"' for c in available) + ')')
+        elif column in ('site_id', 'active_scale_set', 'camera_mode', 'anpr_mode'):
+            exprs.append("''")
+        else:
+            exprs.append('NULL')
+    connection.execute('ALTER TABLE site_runtime RENAME TO site_runtime_legacy')
+    connection.execute(
+        '''
+        CREATE TABLE site_runtime (
+            site_id TEXT PRIMARY KEY,
+            active_scale_set TEXT NOT NULL,
+            camera_mode TEXT NOT NULL,
+            anpr_mode TEXT NOT NULL,
+            switch_reason TEXT,
+            switch_by_operator_id TEXT,
+            switch_by_operator_name TEXT,
+            switch_at TEXT,
+            FOREIGN KEY (site_id) REFERENCES sites(id)
+        )
+        '''
+    )
+    connection.execute(
+        f'INSERT INTO site_runtime ({", ".join(SITE_RUNTIME_COLUMNS)}) '
+        f'SELECT {", ".join(exprs)} FROM site_runtime_legacy'
+    )
+    connection.execute('DROP TABLE site_runtime_legacy')
 
 
 def _ensure_camera_tables(connection: sqlite3.Connection) -> None:

@@ -364,6 +364,30 @@ export interface DiscoveredCamera {
   needs_auth?: boolean;
 }
 
+function cameraUrlHost(url: string): string {
+  try {
+    return new URL(url.trim()).hostname.toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+/** True when a discovered camera's URL or host is already present in the configured cameras. */
+export function isDiscoveredCameraConfigured(
+  item: Pick<DiscoveredCamera, 'ip' | 'capture_url'>,
+  cameras: Array<Pick<Camera, 'capture_url'>>,
+): boolean {
+  const itemUrl = (item.capture_url || '').trim().toLowerCase();
+  const itemHost = (item.ip || '').trim().toLowerCase();
+  return cameras.some((cam) => {
+    const camUrl = (cam.capture_url || '').trim().toLowerCase();
+    if (!camUrl) return false;
+    if (itemUrl && camUrl === itemUrl) return true;
+    const camHost = cameraUrlHost(cam.capture_url || '');
+    return Boolean(itemHost && camHost && camHost === itemHost);
+  });
+}
+
 export interface DiscoverCamerasOptions {
   subnet?: string;
   timeout?: number;

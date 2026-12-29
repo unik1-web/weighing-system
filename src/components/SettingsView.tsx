@@ -21,6 +21,7 @@ import {
   discoverCameras,
   enforceMaxCameras,
   fetchCapabilities,
+  isDiscoveredCameraConfigured,
   photoUrl,
   removeCamera,
   saveReference,
@@ -230,11 +231,14 @@ export function SettingsView({ onSaved }: Props) {
         password: discoverPassword || undefined,
       });
       setDiscoveredCameras(found);
+      const notConfigured = found.filter((item) => !isDiscoveredCameraConfigured(item, cameras));
       if (found.length === 0) {
         setDiscoverError('Камеры в сети не найдены');
+      } else if (notConfigured.length === 0) {
+        setDiscoverError('Все найденные камеры уже добавлены в настройки');
       } else {
-        // Автоматически показываем снимок первой найденной камеры.
-        void handleSelectDiscoveredCamera(found[0]);
+        // Автоматически показываем снимок первой найденной камеры, которой ещё нет в конфиге.
+        void handleSelectDiscoveredCamera(notConfigured[0]);
       }
     } catch (err: unknown) {
       setDiscoveredCameras([]);
@@ -269,6 +273,10 @@ export function SettingsView({ onSaved }: Props) {
     );
     setSaved(false);
   };
+
+  const visibleDiscoveredCameras = discoveredCameras.filter(
+    (item) => !isDiscoveredCameraConfigured(item, cameras),
+  );
 
   useEffect(() => {
     setSettings(SettingsStorage.getAppSettings());
@@ -1583,12 +1591,17 @@ export function SettingsView({ onSaved }: Props) {
             {discoverError && (
               <p className="text-xs text-rose-600">{discoverError}</p>
             )}
-            {discoveredCameras.length > 0 && (
+            {discoveredCameras.length > 0 && visibleDiscoveredCameras.length === 0 && (
+              <p className="text-xs text-slate-500">
+                Все найденные камеры уже добавлены в настройки.
+              </p>
+            )}
+            {visibleDiscoveredCameras.length > 0 && (
               <div className="space-y-1">
                 <p className="text-xs text-slate-500">
-                  Найдено камер: {discoveredCameras.length}. Нажмите на камеру в списке, чтобы автоматически получить снимок с неё.
+                  Найдено камер: {visibleDiscoveredCameras.length}. Нажмите на камеру в списке, чтобы автоматически получить снимок с неё.
                 </p>
-                {discoveredCameras.map((item) => {
+                {visibleDiscoveredCameras.map((item) => {
                   const key = `${item.ip}|${item.source}|${item.capture_url}`;
                   const isSelected = selectedDiscoveredKey === key;
                   const preview = discoverPreview && discoverPreview.key === key ? discoverPreview : null;
