@@ -21,9 +21,11 @@ import {
   discoverCameras,
   enforceMaxCameras,
   fetchCapabilities,
+  photoUrl,
   removeCamera,
   saveReference,
   shouldShowCameraSettings,
+  takeSnapshot,
   upsertCamera,
   type CameraCapabilities,
   type DiscoveredCamera,
@@ -158,6 +160,13 @@ export function SettingsView({ onSaved }: Props) {
   const [discoverLogin, setDiscoverLogin] = useState('');
   const [discoverPassword, setDiscoverPassword] = useState('');
   const [discoverSubnet, setDiscoverSubnet] = useState('');
+  const [selectedDiscoveredKey, setSelectedDiscoveredKey] = useState<string | null>(null);
+  const [discoverPreview, setDiscoverPreview] = useState<{
+    key: string;
+    path: string | null;
+    loading: boolean;
+    error: string | null;
+  } | null>(null);
   const [activeSection, setActiveSection] = useState<SettingsSection>('general');
 
   const reloadSiteState = () => {
@@ -177,9 +186,43 @@ export function SettingsView({ onSaved }: Props) {
     setCameras(CamerasStorage.forSite(site.id));
   };
 
+  const handleSelectDiscoveredCamera = async (item: DiscoveredCamera) => {
+    const key = `${item.ip}|${item.source}|${item.capture_url}`;
+    setSelectedDiscoveredKey(key);
+    if (!item.capture_url) {
+      setDiscoverPreview({ key, path: null, loading: false, error: 'URL снимка не определён' });
+      return;
+    }
+    setDiscoverPreview({ key, path: null, loading: true, error: null });
+    try {
+      const path = await takeSnapshot({
+        captureUrl: item.capture_url,
+        captureKind: item.capture_kind,
+      });
+      setDiscoverPreview((prev) =>
+        prev && prev.key === key
+          ? { key, path, loading: false, error: path ? null : 'Снимок не получен' }
+          : prev,
+      );
+    } catch (err: unknown) {
+      setDiscoverPreview((prev) =>
+        prev && prev.key === key
+          ? {
+              key,
+              path: null,
+              loading: false,
+              error: err instanceof Error ? err.message : 'Не удалось получить снимок',
+            }
+          : prev,
+      );
+    }
+  };
+
   const handleDiscoverCameras = async () => {
     setDiscoverBusy(true);
     setDiscoverError(null);
+    setSelectedDiscoveredKey(null);
+    setDiscoverPreview(null);
     try {
       const found = await discoverCameras({
         subnet: discoverSubnet.trim() || undefined,
@@ -189,9 +232,14 @@ export function SettingsView({ onSaved }: Props) {
       setDiscoveredCameras(found);
       if (found.length === 0) {
         setDiscoverError('Камеры в сети не найдены');
+      } else {
+        // Автоматически показываем снимок первой найденной камеры.
+        void handleSelectDiscoveredCamera(found[0]);
       }
     } catch (err: unknown) {
       setDiscoveredCameras([]);
+      setSelectedDiscoveredKey(null);
+      setDiscoverPreview(null);
       setDiscoverError(
         err instanceof Error ? err.message : 'Не удалось выполнить поиск камер',
       );
@@ -1538,29 +1586,69 @@ export function SettingsView({ onSaved }: Props) {
             {discoveredCameras.length > 0 && (
               <div className="space-y-1">
                 <p className="text-xs text-slate-500">
-                  Найдено камер: {discoveredCameras.length}. Поиск идёт по ONVIF WS-Discovery и HTTP-снимкам в локальной подсети.
+                  Найдено камер: {discoveredCameras.length}. Нажмите на камеру в списке, чтобы автоматически получить снимок с неё.
                 </p>
-                {discoveredCameras.map((item) => (
-                  <div
-                    key={`${item.ip}|${item.source}|${item.capture_url}`}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 px-2 py-1.5 text-xs"
-                  >
-                    <span className="min-w-0 break-all">
-                      <span className="font-medium">{item.name || item.ip}</span>{' '}
-                      <span className="text-slate-500">
-                        [{item.source === 'onvif' ? 'ONVIF' : 'HTTP'}] {item.capture_url || 'URL снимка не определён — попробуйте указать логин и пароль'}
-                      </span>
-                    </span>
-                    <button
-                      type="button"
-                      disabled={!item.capture_url || !siteId || !enforceMaxCameras(siteId)}
-                      onClick={() => handleAddDiscoveredCamera(item)}
-                      className="rounded-lg border border-emerald-200 px-2 py-1 text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
+                {discoveredCameras.map((item) => {
+                  const key = `${item.ip}|${item.source}|${item.capture_url}`;
+                  const isSelected = selectedDiscoveredKey === key;
+                  const preview = discoverPreview && discoverPreview.key === key ? discoverPreview : null;
+                  return (
+                    <div
+                      key={key}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => void handleSelectDiscoveredCamera(item)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          void handleSelectDiscoveredCamera(item);
+                        }
+                      }}
+                      className={`cursor-pointer space-y-2 rounded-lg border px-2 py-1.5 text-xs ${
+                        isSelected ? 'border-blue-300 bg-blue-50/40' : 'border-slate-200 hover:bg-slate-50'
+                      }`}
                     >
-                      Добавить
-                    </button>
-                  </div>
-                ))}
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="min-w-0 break-all">
+                          <span className="font-medium">{item.name || item.ip}</span>{' '}
+                          <span className="text-slate-500">
+                            [{item.source === 'onvif' ? 'ONVIF' : 'HTTP'}] {item.capture_url || 'URL снимка не определён — попробуйте указать логин и пароль'}
+                          </span>
+                        </span>
+                        <button
+                          type="button"
+                          disabled={!item.capture_url || !siteId || !enforceMaxCameras(siteId)}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleAddDiscoveredCamera(item);
+                          }}
+                          className="rounded-lg border border-emerald-200 px-2 py-1 text-emerald-700 hover:bg-emerald-50 disabled:opacity-50"
+                        >
+                          Добавить
+                        </button>
+                      </div>
+                      {isSelected && preview && (
+                        <div className="overflow-hidden rounded-md border border-slate-200 bg-slate-900/90">
+                          {preview.loading ? (
+                            <div className="flex h-36 items-center justify-center text-xs text-slate-200">
+                              Получаю снимок…
+                            </div>
+                          ) : preview.path ? (
+                            <img
+                              src={photoUrl(preview.path) ?? ''}
+                              alt="Снимок найденной камеры"
+                              className="max-h-64 w-full object-contain"
+                            />
+                          ) : (
+                            <div className="flex h-24 items-center justify-center px-3 text-center text-xs text-rose-300">
+                              {preview.error || 'Снимок не получен'}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
