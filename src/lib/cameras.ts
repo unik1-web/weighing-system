@@ -363,5 +363,8 @@ export function shouldShowCameraSettings(
   _caps: CameraCapabilities | null,
   _hasSavedCameras: boolean,
 ): boolean {
+  // Signature kept for existing callers; the settings block is always shown.
+  void _caps;
+  void _hasSavedCameras;
   return true;
 }

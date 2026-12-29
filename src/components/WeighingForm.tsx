@@ -16,7 +16,6 @@ import { SCALE_DEVICES, type ScaleDeviceId } from '@/lib/scales';
 import { validateManualWeightReason } from '@/lib/manual-weight-reason';
 import {
   getActiveScaleContext,
-  updateActiveScaleDevice,
   SITE_RUNTIME_UPDATED_EVENT,
   ACTIVE_SCALE_SET_LABELS,
 } from '@/lib/site-runtime';
@@ -45,7 +44,6 @@ import {
   WEIGHT_SOURCE_LABELS,
 } from '@/lib/weight-source';
 import {
-  resolveVehicle,
   type PlateSource,
 } from '@/lib/vehicle-resolve';
 import { triggerCaptureAfterSave } from '@/lib/cameras';
@@ -377,11 +375,6 @@ export function WeighingForm({ onSaved, completionTicketId = null, onCompletionH
   const handleVehicleNumberChange = (value: string) => {
     tareAutofillBlocked.current = false;
     setVehicleNumber(value);
-  };
-
-  const handleDeviceChange = (id: ScaleDeviceId) => {
-    setDeviceId(id);
-    updateActiveScaleDevice(id);
   };
 
   const auditCreateFields = (): Pick<

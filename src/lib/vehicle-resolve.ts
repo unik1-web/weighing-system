@@ -158,10 +158,10 @@ export function resolveVehicle(
     ) ?? null;
   const last = findLastCompletedTrip(normalizedPlate, context.completedTickets);
 
-  let vehicle_brand = pickText(card?.vehicle_brand, last?.vehicle_brand);
+  const vehicle_brand = pickText(card?.vehicle_brand, last?.vehicle_brand);
   let driver_name = pickText(card?.preferred_driver_name, last?.driver_name);
-  let cargo_name = pickText(card?.preferred_cargo_name, last?.cargo_name);
-  let shipper_name = pickText(card?.preferred_shipper_name, last?.shipper_name);
+  const cargo_name = pickText(card?.preferred_cargo_name, last?.cargo_name);
+  const shipper_name = pickText(card?.preferred_shipper_name, last?.shipper_name);
 
   const tare = resolveTareAutofill({
     defaultTareWeight: card?.default_tare_weight,

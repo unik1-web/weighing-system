@@ -27,6 +27,7 @@ import {
   type CameraCapabilities,
 } from '@/lib/cameras';
 import { DRIVER_INPUT_MODE_LABELS, type DriverInputMode } from '@/lib/vehicle-resolve';
+import { getErrorMessage } from '@/lib/errors';
 import {
   ADAPTER_LIST,
   SCALE_DEVICES,
