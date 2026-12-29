@@ -1492,9 +1492,21 @@ export async function clearAllDictionaries(): Promise<void> {
   }
 }
 
+// Ensure the default admin exists on a fresh database even if app_settings
+// was already loaded from config.ini (which makes hasStoredData() true).
+function ensureDefaultAdminUser(): void {
+  if (getAllUsers().length > 0) return;
+  try {
+    UserStorage.createUser('admin', 'admin123', 'Администратор');
+  } catch {
+    // Default admin user already exists
+  }
+}
+
 // Initialize default data (only on first run)
 export const initializeStorage = () => {
   if (hasStoredData()) {
+    ensureDefaultAdminUser();
     TicketAuditStorage.ensureInitialized();
     SitesStorage.ensureInitialized();
     ScalesStorage.ensureInitialized();
@@ -1503,11 +1515,7 @@ export const initializeStorage = () => {
     return;
   }
 
-  try {
-    UserStorage.createUser('admin', 'admin123', 'Администратор');
-  } catch {
-    // Default admin user already exists
-  }
+  ensureDefaultAdminUser();
 
   DictionaryStorage.add('vehicles', {
     name: 'А001АА',
