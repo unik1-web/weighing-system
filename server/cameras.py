@@ -744,7 +744,7 @@ ONVIF_WS_ADDR = ('239.255.255.250', 3702)
 ONVIF_WS_TIMEOUT = 2.0
 DISCOVERY_DEFAULT_TIMEOUT = 0.4
 DISCOVERY_MAX_TIMEOUT = 3.0
-DISCOVERY_MAX_HOSTS = 254
+DISCOVERY_MAX_HOSTS = 1024
 SUBNET_SCAN_PORTS = (80, 81, 8080, 8000, 88)
 SNAPSHOT_PATHS = (
     '/snapshot.jpg',
@@ -1179,7 +1179,7 @@ def discover_cameras(
     # 2) HTTP snapshot scan across local private /24 subnets
     hosts = _subnet_hosts(subnets)
     if hosts:
-        workers = min(64, max(8, len(hosts)))
+        workers = min(96, max(8, len(hosts)))
         with ThreadPoolExecutor(max_workers=workers) as pool:
             futures = [pool.submit(_scan_host_camera, h, per_host_timeout, user, pwd) for h in hosts]
             for fut in futures:
