@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sqlite3
 import sys
@@ -8,6 +9,7 @@ from contextlib import contextmanager
 from typing import Any
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+logger = logging.getLogger('weighing-system-api')
 # Legacy constant kept for tests/docs; active path is weighing-{YYYY}.db via year_db.
 DB_FILENAME = 'weighing.db'
 
@@ -1365,6 +1367,15 @@ def _replace_session(connection: sqlite3.Connection, payload: str) -> None:
 
 
 def write_database(data: dict[str, Any]) -> None:
+    import year_db
+
+    try:
+        backup_path = year_db.make_prewrite_backup()
+        if backup_path:
+            logger.info('Резервная копия БД перед перезаписью: %s', backup_path)
+    except Exception:
+        logger.exception('Не удалось создать резервную копию БД перед перезаписью')
+
     with connect() as connection:
         init_schema(connection)
 

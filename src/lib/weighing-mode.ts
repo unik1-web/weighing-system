@@ -163,11 +163,17 @@ export function resolveCaptureSlot(args: {
   editability?: SlotEditability;
   editableGross?: boolean;
   editableTare?: boolean;
+  /** Dual first pass is always gross regardless of threshold. */
+  firstPass?: boolean;
 }): WeightPhase | null {
   const editability: SlotEditability = args.editability ?? {
     grossEditable: args.editableGross ?? true,
     tareEditable: args.editableTare ?? true,
   };
+
+  if (args.firstPass) {
+    return editability.grossEditable ? 'gross' : null;
+  }
 
   const target: WeightPhase = args.phaseOverride
     ? args.overridePhase

@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { formatVehiclePlate, normalizeVehicleKey } from '../vehicle-plate';
+import {
+  formatVehiclePlate,
+  hasVehicleRegion,
+  normalizeVehicleKey,
+  validateVehiclePlate,
+  VEHICLE_REGION_REQUIRED_MESSAGE,
+} from '../vehicle-plate';
 import { formatPersonName, formatVehicleBrand } from '../text-format';
 import { normalizeImportDateTime, ticketImportKey } from '../import-keys';
 
 describe('vehicle plate normalization', () => {
-  it('maps latin lookalikes and adds default region 56', () => {
-    expect(formatVehiclePlate('A123BC')).toBe('А123ВС56');
-    expect(normalizeVehicleKey('A123BC')).toBe('а123вс56');
+  it('maps latin lookalikes and keeps region as entered', () => {
+    expect(formatVehiclePlate('A123BC')).toBe('А123ВС');
+    expect(normalizeVehicleKey('A123BC')).toBe('а123вс');
+    expect(formatVehiclePlate('A123BC56')).toBe('А123ВС56');
   });
 
   it('strips spaces/dashes and keeps existing region', () => {
@@ -15,7 +22,17 @@ describe('vehicle plate normalization', () => {
   });
 
   it('treats differently formatted plates as the same key', () => {
-    expect(normalizeVehicleKey('а123вс56')).toBe(normalizeVehicleKey('A 123 BC'));
+    expect(normalizeVehicleKey('а123вс56')).toBe(normalizeVehicleKey('A 123 BC 56'));
+  });
+
+  it('does not add a default region when region is missing', () => {
+    expect(formatVehiclePlate('А123ВС')).toBe('А123ВС');
+    expect(formatVehiclePlate('А123ВС')).not.toContain('56');
+    expect(hasVehicleRegion('А123ВС')).toBe(false);
+    expect(hasVehicleRegion('А123ВС56')).toBe(true);
+    expect(validateVehiclePlate('А123ВС')).toBe(VEHICLE_REGION_REQUIRED_MESSAGE);
+    expect(validateVehiclePlate('')).toBe('Укажите номер автомобиля');
+    expect(validateVehiclePlate('А123ВС56')).toBeNull();
   });
 
   it('returns empty for blank input', () => {

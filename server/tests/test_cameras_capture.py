@@ -503,3 +503,65 @@ def test_save_tmp_snapshot_cleans_old_files(temp_app_root, monkeypatch):
 
     tmp_dir = os.path.join(cameras_mod.get_photo_root(), 'tmp')
     assert len(os.listdir(tmp_dir)) == 3
+
+
+def test_capture_four_cameras_two_phases_saves_eight_unique_photos(
+    api_client, temp_app_root, monkeypatch
+):
+    """4 cameras (with duplicate roles) x 2 weighing phases => 8 distinct files."""
+    import cameras as cameras_mod
+
+    _seed_site_and_ticket(api_client)
+    _set_video_enabled(temp_app_root, True)
+    cameras = [
+        {
+            'id': f'cam-{i}',
+            'site_id': 'site-1',
+            'role': role,
+            'name': f'Camera {i}',
+            'capture_url': f'http://127.0.0.1:9/snap-{i}.jpg',
+            'capture_kind': 'http_snapshot',
+            'enabled': True,
+            'sort_order': i,
+            'roi': None,
+            'reference_normal_path': None,
+            'reference_spare_path': None,
+            'created_at': '2026-08-02T00:00:00',
+        }
+        for i, role in enumerate(('entry', 'exit', 'overview', 'overview'), start=1)
+    ]
+
+    monkeypatch.setattr(cameras_mod, '_stamp', lambda: '20260802100000')
+    with patch('cameras.grab_frame', return_value=FAKE_JPEG):
+        responses = [
+            api_client.post(
+                '/api/cameras/capture',
+                json={
+                    'ticket_id': 't-photo-1',
+                    'phase': phase,
+                    'site_id': 'site-1',
+                    'cameras': cameras,
+                },
+            )
+            for phase in ('gross', 'tare')
+        ]
+
+    all_photos = []
+    for resp in responses:
+        assert resp.status_code == 200, resp.get_json()
+        data = resp.get_json()
+        assert len(data['photos']) == 4
+        assert all(photo['status'] == 'ok' for photo in data['photos'])
+        all_photos.extend(data['photos'])
+
+    assert len(all_photos) == 8
+    paths = [photo['relative_path'] for photo in all_photos]
+    assert len(set(paths)) == 8
+    for path in paths:
+        assert (temp_app_root / path.replace('/', os.sep)).is_file()
+
+    db = api_client.get('/api/database').get_json()['data']
+    saved = json.loads(db['app_ticket_photos'])
+    assert len(saved) == 8
+    assert sum(1 for photo in saved if photo['phase'] == 'gross') == 4
+    assert sum(1 for photo in saved if photo['phase'] == 'tare') == 4

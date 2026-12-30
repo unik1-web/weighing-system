@@ -206,6 +206,10 @@ export function VescomImportView({ onImported }: Props) {
       dispatch({ type: 'load_error', error: 'Укажите путь к базе Vescom в настройках и сохраните их' });
       return;
     }
+    if (!settings.vescom_db_password.trim()) {
+      dispatch({ type: 'load_error', error: 'Укажите пароль Firebird для базы Vescom в настройках и сохраните их' });
+      return;
+    }
 
     dispatch({ type: 'load_start' });
     try {
@@ -215,7 +219,7 @@ export function VescomImportView({ onImported }: Props) {
           date: state.date,
           db_path: settings.vescom_db_path.trim(),
           user: settings.vescom_db_user.trim() || 'SYSDBA',
-          password: settings.vescom_db_password || 'masterkey',
+          password: settings.vescom_db_password,
         },
       );
 

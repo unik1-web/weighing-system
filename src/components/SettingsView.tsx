@@ -585,13 +585,17 @@ export function SettingsView({ onSaved }: Props) {
       setVescomTestMessage({ type: 'error', text: 'Укажите путь к базе Vescom' });
       return;
     }
+    if (!settings.vescom_db_password.trim()) {
+      setVescomTestMessage({ type: 'error', text: 'Укажите пароль Firebird для базы Vescom' });
+      return;
+    }
 
     setVescomTesting(true);
     try {
       await apiPost<{ success: true; message: string }>('/api/vescom/test', {
         db_path: settings.vescom_db_path.trim(),
         user: settings.vescom_db_user.trim() || 'SYSDBA',
-        password: settings.vescom_db_password || 'masterkey',
+        password: settings.vescom_db_password,
       });
       setVescomTestMessage({ type: 'success', text: 'Подключение к Vescom успешно' });
     } catch (err: unknown) {
@@ -627,13 +631,17 @@ export function SettingsView({ onSaved }: Props) {
       setVescomTestMessage({ type: 'error', text: 'Укажите путь к базе Vescom' });
       return;
     }
+    if (!settings.vescom_db_password.trim()) {
+      setVescomTestMessage({ type: 'error', text: 'Укажите пароль Firebird для базы Vescom' });
+      return;
+    }
 
     setVescomImportingDict(true);
     try {
       const result = await importExternalDictionaries('vescom', {
         db_path: settings.vescom_db_path.trim(),
         user: settings.vescom_db_user.trim() || 'SYSDBA',
-        password: settings.vescom_db_password || 'masterkey',
+        password: settings.vescom_db_password,
       });
       reloadCargoOptions();
       setVescomTestMessage({ type: 'success', text: result.message });
@@ -677,13 +685,17 @@ export function SettingsView({ onSaved }: Props) {
       setWaTestMessage({ type: 'error', text: 'Укажите путь к базе WA' });
       return;
     }
+    if (!settings.wa_db_password.trim()) {
+      setWaTestMessage({ type: 'error', text: 'Укажите пароль Firebird для базы WA' });
+      return;
+    }
 
     setWaTesting(true);
     try {
       const response = await apiPost<{ success: true; message: string; count?: number }>('/api/wa/test', {
         db_path: settings.wa_db_path.trim(),
         user: settings.wa_db_user.trim() || 'SYSDBA',
-        password: settings.wa_db_password || 'masterkey',
+        password: settings.wa_db_password,
       });
       setWaTestMessage({ type: 'success', text: response.message ?? 'Подключение к WA успешно' });
     } catch (err: unknown) {
@@ -702,13 +714,17 @@ export function SettingsView({ onSaved }: Props) {
       setWaTestMessage({ type: 'error', text: 'Укажите путь к базе WA' });
       return;
     }
+    if (!settings.wa_db_password.trim()) {
+      setWaTestMessage({ type: 'error', text: 'Укажите пароль Firebird для базы WA' });
+      return;
+    }
 
     setWaImportingDict(true);
     try {
       const result = await importExternalDictionaries('wa', {
         db_path: settings.wa_db_path.trim(),
         user: settings.wa_db_user.trim() || 'SYSDBA',
-        password: settings.wa_db_password || 'masterkey',
+        password: settings.wa_db_password,
       });
       reloadCargoOptions();
       setWaTestMessage({ type: 'success', text: result.message });

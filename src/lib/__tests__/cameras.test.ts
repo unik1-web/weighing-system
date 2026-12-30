@@ -7,6 +7,7 @@ import {
 } from '../storage';
 import {
   CAMERA_ROLE_LABELS,
+  collectTicketPhotoItems,
   createCameraDraft,
   enforceMaxCameras,
   isDiscoveredCameraConfigured,
@@ -110,6 +111,36 @@ describe('cameras domain', () => {
     const url = photoUrl('Photo/2026/08/02/t1_gross_entry.jpg');
     expect(url).toContain('/api/cameras/photo');
     expect(url).toContain('path=Photo');
+  });
+
+  it('collectTicketPhotoItems shows all photos for 4 cameras across both phases', () => {
+    const cameras = [
+      { id: 'c1', name: 'Въезд 1' },
+      { id: 'c2', name: 'Выезд 1' },
+      { id: 'c3', name: 'Обзор 1' },
+      { id: 'c4', name: 'Обзор 2' },
+    ];
+    const photos = (['gross', 'tare'] as const).flatMap((phase) =>
+      cameras.map((camera, index) => ({
+        id: `${phase}-${camera.id}`,
+        ticket_id: 't1',
+        phase,
+        camera_id: camera.id,
+        camera_role: index === 0 ? ('entry' as const) : index === 1 ? ('exit' as const) : ('overview' as const),
+        relative_path: `Photo/2026/12/31/t1_${phase}_${camera.id}.jpg`,
+        status: 'ok' as const,
+        error_message: null,
+        camera_mode: 'normal' as const,
+        created_at: '2026-12-31T10:00:00',
+      })),
+    );
+
+    const items = collectTicketPhotoItems(photos, cameras);
+    expect(items).toHaveLength(8);
+    expect(new Set(items.map((item) => item.key)).size).toBe(8);
+    expect(items.slice(0, 4).every((item) => item.label.startsWith('Брутто'))).toBe(true);
+    expect(items.slice(4).every((item) => item.label.startsWith('Тара'))).toBe(true);
+    expect(items.map((item) => item.label)).toContain('Тара · Обзор 2');
   });
 
   it('shouldShowCameraSettings always shows the settings block', () => {

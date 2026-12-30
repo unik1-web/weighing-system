@@ -205,6 +205,10 @@ export function WaImportView({ onImported }: Props) {
       dispatch({ type: 'load_error', error: 'Укажите путь к базе WA в настройках и сохраните их' });
       return;
     }
+    if (!settings.wa_db_password.trim()) {
+      dispatch({ type: 'load_error', error: 'Укажите пароль Firebird для базы WA в настройках и сохраните их' });
+      return;
+    }
 
     dispatch({ type: 'load_start' });
     try {
@@ -214,7 +218,7 @@ export function WaImportView({ onImported }: Props) {
           date: state.date,
           db_path: settings.wa_db_path.trim(),
           user: settings.wa_db_user.trim() || 'SYSDBA',
-          password: settings.wa_db_password || 'masterkey',
+          password: settings.wa_db_password,
         },
       );
 

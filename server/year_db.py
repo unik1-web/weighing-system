@@ -209,3 +209,77 @@ def make_rotation_backup(year: int) -> str:
     dest = os.path.join(backups, f'weighing-{int(year)}-{stamp}.db')
     shutil.copy2(src, dest)
     return dest
+
+
+PREWRITE_BACKUP_LIMIT = 30
+PREWRITE_BACKUP_RE = re.compile(
+    r'^weighing-(\d{4})-prewrite-(\d{8}-\d{6}-\d{6}(?:-\d+)?)\.db$',
+    re.IGNORECASE,
+)
+
+
+def _copy_sqlite_database(src: str, dest: str) -> None:
+    source = sqlite3.connect(src)
+    target = sqlite3.connect(dest)
+    try:
+        with target:
+            source.backup(target)
+    finally:
+        source.close()
+        target.close()
+
+
+def _prune_prewrite_backups(limit: int | None = None) -> None:
+    keep = PREWRITE_BACKUP_LIMIT if limit is None else max(int(limit), 0)
+    backups_dir = get_backups_dir()
+    if not os.path.isdir(backups_dir):
+        return
+    items: list[tuple[float, str]] = []
+    for name in os.listdir(backups_dir):
+        if not PREWRITE_BACKUP_RE.match(name):
+            continue
+        path = os.path.join(backups_dir, name)
+        try:
+            items.append((os.path.getmtime(path), path))
+        except OSError:
+            continue
+    items.sort(key=lambda item: (item[0], item[1]))
+    excess = len(items) - keep
+    if excess <= 0:
+        return
+    for _mtime, path in items[:excess]:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
+def make_prewrite_backup(limit: int | None = None) -> str | None:
+    """Copy the active year database into BD/backups/ before it is overwritten.
+
+    Returns the backup path, or None when the database does not exist yet.
+    Raises on copy failure so callers can decide whether to abort the write.
+    """
+    db_path = resolve_active_sqlite_path()
+    if not os.path.isfile(db_path) or os.path.getsize(db_path) == 0:
+        return None
+
+    year = parse_year_from_filename(db_path) or calendar_year()
+    backups = ensure_backups_dir()
+    stamp = datetime.now().strftime('%Y%m%d-%H%M%S-%f')
+    dest = os.path.join(backups, f'weighing-{year}-prewrite-{stamp}.db')
+    suffix = 1
+    while os.path.exists(dest):
+        dest = os.path.join(backups, f'weighing-{year}-prewrite-{stamp}-{suffix}.db')
+        suffix += 1
+
+    try:
+        _copy_sqlite_database(db_path, dest)
+    except Exception:
+        try:
+            shutil.copy2(db_path, dest)
+        except Exception:
+            raise
+
+    _prune_prewrite_backups(limit)
+    return dest

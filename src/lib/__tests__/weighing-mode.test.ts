@@ -195,6 +195,28 @@ describe('net / amount / autofill / capture', () => {
   });
 });
 
+describe('resolveCaptureSlot dual first pass', () => {
+  it('always targets gross on the first pass even when weight is below threshold', () => {
+    expect(
+      resolveCaptureSlot({
+        phaseOverride: false,
+        overridePhase: 'gross',
+        weight: 500,
+        threshold: 15000,
+        firstPass: true,
+      }),
+    ).toBe('gross');
+    expect(
+      resolveCaptureSlot({
+        phaseOverride: false,
+        overridePhase: 'gross',
+        weight: 500,
+        threshold: 15000,
+      }),
+    ).toBe('tare');
+  });
+});
+
 describe('validators', () => {
   it('validateSingleComplete', () => {
     expect(validateSingleComplete({ gross: null, tare: 0 })).toMatch(/брутто/i);

@@ -63,9 +63,9 @@
 
 | Метод | Путь | Параметры / тело |
 |-------|------|------------------|
-| `POST` | `/api/vescom/test` | `db_path`, `user?` (SYSDBA), `password?` (masterkey) |
-| `GET` | `/api/vescom/weighing_data` | `date` (`YYYY-MM-DD`), `db_path`, `user?`, `password?` → `{ items }` |
-| `POST` | `/api/vescom/import_dictionaries` | `db_path`, `user?`, `password?` → `{ message, fetched, added, data }` |
+| `POST` | `/api/vescom/test` | `db_path`, `user?` (SYSDBA), `password` (обязателен) |
+| `GET` | `/api/vescom/weighing_data` | `date` (`YYYY-MM-DD`), `db_path`, `user?`, `password` (обязателен) → `{ items }` |
+| `POST` | `/api/vescom/import_dictionaries` | `db_path`, `user?`, `password` (обязателен) → `{ message, fetched, added, data }` |
 
 ## Metra (Paradox)
 
@@ -83,9 +83,9 @@
 
 | Метод | Путь | Параметры / тело |
 |-------|------|------------------|
-| `POST` | `/api/wa/test` | `db_path`, `user?` (SYSDBA), `password?` (masterkey) → `{ message, count, resolved_path }` |
-| `GET` | `/api/wa/weighing_data` | `date`, `db_path`, `user?`, `password?` → `{ items }` |
-| `POST` | `/api/wa/import_dictionaries` | `db_path`, `user?`, `password?` → `{ message, fetched, added, data }` |
+| `POST` | `/api/wa/test` | `db_path`, `user?` (SYSDBA), `password` (обязателен) → `{ message, count, resolved_path }` |
+| `GET` | `/api/wa/weighing_data` | `date`, `db_path`, `user?`, `password` (обязателен) → `{ items }` |
+| `POST` | `/api/wa/import_dictionaries` | `db_path`, `user?`, `password` (обязателен) → `{ message, fetched, added, data }` |
 
 ## Весы (backend I/O)
 

@@ -771,10 +771,12 @@ def vescom_test():
     data = request.get_json(silent=True) or {}
     db_path = normalize_firebird_dsn(data.get('db_path') or '')
     user = (data.get('user') or 'SYSDBA').strip()
-    password = data.get('password') or 'masterkey'
+    password = (data.get('password') or '').strip()
 
     if not db_path:
         return error_response('Не указан путь к базе данных Vescom')
+    if not password:
+        return error_response('Не указан пароль Firebird для базы Vescom')
 
     try:
         logger.info('Vescom test connection to %s', db_path)
@@ -792,10 +794,12 @@ def vescom_weighing_data():
     date_str = (request.args.get('date') or datetime.now().strftime('%Y-%m-%d')).strip()
     db_path = normalize_firebird_dsn(request.args.get('db_path') or '')
     user = (request.args.get('user') or 'SYSDBA').strip()
-    password = request.args.get('password') or 'masterkey'
+    password = (request.args.get('password') or '').strip()
 
     if not db_path:
         return error_response('Не указан путь к базе данных Vescom')
+    if not password:
+        return error_response('Не указан пароль Firebird для базы Vescom')
 
     try:
         datetime.strptime(date_str, '%Y-%m-%d')
@@ -820,10 +824,12 @@ def vescom_import_dictionaries():
     data = request.get_json(silent=True) or {}
     db_path = normalize_firebird_dsn(data.get('db_path') or '')
     user = (data.get('user') or 'SYSDBA').strip()
-    password = data.get('password') or 'masterkey'
+    password = (data.get('password') or '').strip()
 
     if not db_path:
         return error_response('Не указан путь к базе данных Vescom')
+    if not password:
+        return error_response('Не указан пароль Firebird для базы Vescom')
 
     try:
         dictionaries = fetch_vescom_dictionaries(db_path, user, password)
@@ -919,10 +925,12 @@ def wa_test():
     data = request.get_json(silent=True) or {}
     db_path = (data.get('db_path') or '').strip()
     user = (data.get('user') or 'SYSDBA').strip()
-    password = data.get('password') or 'masterkey'
+    password = (data.get('password') or '').strip()
 
     if not db_path:
         return error_response('Не указан путь к базе WA')
+    if not password:
+        return error_response('Не указан пароль Firebird для базы WA')
 
     try:
         resolved = resolve_wa_db_path(db_path)
@@ -945,10 +953,12 @@ def wa_weighing_data():
     date_str = (request.args.get('date') or datetime.now().strftime('%Y-%m-%d')).strip()
     db_path = (request.args.get('db_path') or '').strip()
     user = (request.args.get('user') or 'SYSDBA').strip()
-    password = request.args.get('password') or 'masterkey'
+    password = (request.args.get('password') or '').strip()
 
     if not db_path:
         return error_response('Не указан путь к базе WA')
+    if not password:
+        return error_response('Не указан пароль Firebird для базы WA')
 
     try:
         datetime.strptime(date_str, '%Y-%m-%d')
@@ -969,10 +979,12 @@ def wa_import_dictionaries():
     data = request.get_json(silent=True) or {}
     db_path = (data.get('db_path') or '').strip()
     user = (data.get('user') or 'SYSDBA').strip()
-    password = data.get('password') or 'masterkey'
+    password = (data.get('password') or '').strip()
 
     if not db_path:
         return error_response('Не указан путь к базе WA')
+    if not password:
+        return error_response('Не указан пароль Firebird для базы WA')
 
     try:
         dictionaries = fetch_wa_dictionary_names(db_path, user, password)

@@ -429,7 +429,12 @@ def _normalize_override_cameras(
     return result
 
 
-def _ticket_photo_path(ticket_id: str, phase: str, role: str) -> str:
+def _ticket_photo_path(
+    ticket_id: str,
+    phase: str,
+    role: str,
+    camera_id: str | None = None,
+) -> str:
     now = datetime.now()
     day_dir = os.path.join(
         ensure_photo_dirs(),
@@ -438,7 +443,14 @@ def _ticket_photo_path(ticket_id: str, phase: str, role: str) -> str:
         f'{now.day:02d}',
     )
     os.makedirs(day_dir, exist_ok=True)
-    filename = f'{ticket_id}_{phase}_{role}_{_stamp()}.jpg'
+    camera_part = ''.join(
+        ch if ch.isalnum() or ch in ('-', '_') else '_' for ch in str(camera_id or 'camera')
+    ).strip('_')[:48] or 'camera'
+    # Include camera id and a unique suffix: four cameras may share a role and
+    # capture in the same second, so role+timestamp alone overwrites files.
+    filename = (
+        f'{ticket_id}_{phase}_{role}_{camera_part}_{_stamp()}_{uuid.uuid4().hex[:8]}.jpg'
+    )
     absolute = os.path.join(day_dir, filename)
     return absolute
 
@@ -534,7 +546,12 @@ def _capture_one(
         return base
     try:
         jpeg = grab_frame(camera)
-        absolute = _ticket_photo_path(ticket_id, phase, str(camera.get('role') or 'overview'))
+        absolute = _ticket_photo_path(
+            ticket_id,
+            phase,
+            str(camera.get('role') or 'overview'),
+            str(camera.get('id') or ''),
+        )
         with open(absolute, 'wb') as handle:
             handle.write(jpeg)
         base['relative_path'] = _rel_from_app(absolute)

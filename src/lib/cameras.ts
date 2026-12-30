@@ -45,6 +45,52 @@ export const CAMERA_ROLE_LABELS: Record<CameraRole, string> = {
   overview: 'Обзор',
 };
 
+const PHOTO_PHASE_ORDER: Record<PhotoPhase, number> = { gross: 0, tare: 1 };
+const PHOTO_PHASE_LABELS: Record<PhotoPhase, string> = {
+  gross: 'Брутто',
+  tare: 'Тара',
+};
+
+export interface TicketPhotoDisplayItem {
+  key: string;
+  role: CameraRole;
+  path: string;
+  label: string;
+}
+
+/**
+ * Build all ticket photo cards (every camera x every weighing phase).
+ * Do not collapse by camera_role: a site can have 4 cameras with duplicate
+ * roles, and each pass must keep its own photos.
+ */
+export function collectTicketPhotoItems(
+  photos: TicketPhoto[],
+  cameras: Array<Pick<Camera, 'id' | 'name'>> = [],
+): TicketPhotoDisplayItem[] {
+  const cameraNames = new Map(cameras.map((camera) => [camera.id, camera.name]));
+  return photos
+    .map((photo, index) => ({ photo, index }))
+    .filter(({ photo }) => photo.status === 'ok' && Boolean(photo.relative_path))
+    .sort((a, b) => {
+      const phaseDiff =
+        (PHOTO_PHASE_ORDER[a.photo.phase] ?? 99) -
+        (PHOTO_PHASE_ORDER[b.photo.phase] ?? 99);
+      return phaseDiff !== 0 ? phaseDiff : a.index - b.index;
+    })
+    .map(({ photo }) => {
+      const role = photo.camera_role;
+      const roleLabel = CAMERA_ROLE_LABELS[role] ?? role;
+      const cameraName = photo.camera_id ? cameraNames.get(photo.camera_id) : undefined;
+      const phaseLabel = PHOTO_PHASE_LABELS[photo.phase] ?? photo.phase;
+      return {
+        key: photo.id,
+        role,
+        path: photo.relative_path as string,
+        label: `${phaseLabel} · ${cameraName || roleLabel}`,
+      };
+    });
+}
+
 export interface CameraCapabilities {
   success: boolean;
   capture_available: boolean;

@@ -10,7 +10,7 @@ import { logger } from '@/lib/logger';
 import { useDictionary } from '@/hooks/useDictionary';
 import { useAuth } from '@/hooks/useAuth';
 import { ScalePanel } from '@/components/ScalePanel';
-import { formatVehiclePlate } from '@/lib/vehicle-plate';
+import { formatVehiclePlate, validateVehiclePlate } from '@/lib/vehicle-plate';
 import { formatPersonName, formatVehicleBrand } from '@/lib/text-format';
 import { SCALE_DEVICES, type ScaleDeviceId } from '@/lib/scales';
 import { validateManualWeightReason } from '@/lib/manual-weight-reason';
@@ -141,6 +141,8 @@ export function WeighingForm({ onSaved, completionTicketId = null, onCompletionH
   const tareAutofillBlocked = useRef(false);
 
   const isCompleting = completingTicket != null;
+  // New dual weighing always starts with gross; completion uses both slots.
+  const isDualFirstPass = formMode === 'dual' && !isCompleting;
   // For completion, editability is based on the loaded ticket's original weights for locked slots,
   // but also current form state for zero-weight legacy.
   const editability = useMemo(() => {
@@ -160,16 +162,18 @@ export function WeighingForm({ onSaved, completionTicketId = null, onCompletionH
   // Threshold hint must use the live instrument weight (same input as capture),
   // not empty form fields (null→0 always suggested tare).
   const suggestedPhase = useMemo(() => {
-    if (formMode !== 'dual' || phaseOverride) return null;
+    if (formMode !== 'dual' || phaseOverride || isDualFirstPass) return null;
     if (liveScaleWeight == null) return null;
     return suggestPhase(liveScaleWeight, appSettings.tara_threshold);
-  }, [formMode, phaseOverride, liveScaleWeight, appSettings.tara_threshold]);
+  }, [formMode, phaseOverride, liveScaleWeight, appSettings.tara_threshold, isDualFirstPass]);
 
-  const highlightPhase: WeightPhase = phaseOverride
-    ? overridePhase
-    : formMode === 'dual' && suggestedPhase
-      ? suggestedPhase
-      : activeField;
+  const highlightPhase: WeightPhase = isDualFirstPass
+    ? 'gross'
+    : phaseOverride
+      ? overridePhase
+      : formMode === 'dual' && suggestedPhase
+        ? suggestedPhase
+        : activeField;
 
   const netWeightValue =
     grossWeight != null && tareWeight != null ? calcNetWeight(grossWeight, tareWeight) : null;
@@ -478,6 +482,7 @@ export function WeighingForm({ onSaved, completionTicketId = null, onCompletionH
       weight,
       threshold: appSettings.tara_threshold,
       editability,
+      firstPass: isDualFirstPass,
     });
     if (slot == null) {
       setError('Нельзя перезаписать вес первого прохода.');
@@ -495,6 +500,11 @@ export function WeighingForm({ onSaved, completionTicketId = null, onCompletionH
     setSuccess(null);
     if (!requiredFilled) {
       setError('Заполните все обязательные поля.');
+      return;
+    }
+    const plateError = validateVehiclePlate(vehicleNumber);
+    if (plateError) {
+      setError(plateError);
       return;
     }
     const validation = validateSingleComplete({ gross: grossWeight, tare: tareWeight });
@@ -578,7 +588,13 @@ export function WeighingForm({ onSaved, completionTicketId = null, onCompletionH
       setError('Заполните все обязательные поля.');
       return;
     }
-    const validation = validateDualFirstPass({ gross: grossWeight, tare: tareWeight });
+    const plateError = validateVehiclePlate(vehicleNumber);
+    if (plateError) {
+      setError(plateError);
+      return;
+    }
+    // First pass of dual weighing is always gross.
+    const validation = validateDualFirstPass({ gross: grossWeight, tare: null });
     if (validation) {
       setError(validation);
       return;
@@ -586,7 +602,7 @@ export function WeighingForm({ onSaved, completionTicketId = null, onCompletionH
     const reasonOrFail = resolveManualReasonForSave();
     if (reasonOrFail === false) return;
 
-    const hasGross = grossWeight != null && grossWeight > 0;
+    const firstGross = grossWeight as number;
     setSaving(true);
     try {
       const ticket = TicketStorage.create({
@@ -600,16 +616,16 @@ export function WeighingForm({ onSaved, completionTicketId = null, onCompletionH
         carrier_name: carrierName,
         price: parseFloat(price) || 0,
         vat_rate: parseFloat(vatRate) || 0,
-        gross_weight: hasGross ? grossWeight : null,
-        tare_weight: hasGross ? null : tareWeight,
+        gross_weight: firstGross,
+        tare_weight: null,
         net_weight: null,
         total_amount: null,
-        gross_source: hasGross ? grossSource : 'manual',
-        tare_source: hasGross ? 'manual' : tareSource,
-        gross_raw: hasGross ? grossRaw : null,
-        tare_raw: hasGross ? null : tareRaw,
-        gross_datetime: hasGross ? grossDatetime : null,
-        tare_datetime: hasGross ? null : tareDatetime,
+        gross_source: grossSource,
+        tare_source: 'manual',
+        gross_raw: grossRaw,
+        tare_raw: null,
+        gross_datetime: grossDatetime,
+        tare_datetime: null,
         scale_device: SCALE_DEVICES[deviceId].name,
         operator_id: null,
         operator_name: displayName,
@@ -631,7 +647,7 @@ export function WeighingForm({ onSaved, completionTicketId = null, onCompletionH
       setSuccess('Первый проход сохранён. Тикет в незавершённых.');
       onSaved(ticket);
       setCapturePending(true);
-      const phase = hasGross ? 'gross' as const : 'tare' as const;
+      const phase = 'gross' as const;
       void triggerCaptureAfterSave(ticket.id, [phase], ticket.site_id).then((cap) => {
         if (cap.message) {
           setSuccess(`Первый проход сохранён. Тикет в незавершённых. ${cap.message}`);
@@ -655,6 +671,11 @@ export function WeighingForm({ onSaved, completionTicketId = null, onCompletionH
     setSuccess(null);
     if (!requiredFilled) {
       setError('Заполните все обязательные поля.');
+      return;
+    }
+    const plateError = validateVehiclePlate(vehicleNumber);
+    if (plateError) {
+      setError(plateError);
       return;
     }
     const originalState = classifyOpenWeightState(completingTicket);
@@ -770,14 +791,7 @@ export function WeighingForm({ onSaved, completionTicketId = null, onCompletionH
     window.dispatchEvent(new CustomEvent('print-ticket', { detail: lastTicket }));
   };
 
-  const captureLabel =
-    formMode === 'dual' && !phaseOverride && suggestedPhase
-      ? suggestedPhase === 'gross'
-        ? 'Зафиксировать брутто'
-        : 'Зафиксировать тару'
-      : highlightPhase === 'gross'
-        ? 'Зафиксировать брутто'
-        : 'Зафиксировать тару';
+  const captureLabel = highlightPhase === 'gross' ? 'Зафиксировать брутто' : 'Зафиксировать тару';
 
   const inputClass =
     'w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition';
@@ -840,10 +854,11 @@ export function WeighingForm({ onSaved, completionTicketId = null, onCompletionH
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className={labelClass}>Номер автомобиля *</label>
-              <input list="vehicles-list" value={vehicleNumber} onChange={(e) => handleVehicleNumberChange(e.target.value)} placeholder="А123ВС77" className={inputClass} />
+              <input list="vehicles-list" value={vehicleNumber} onChange={(e) => handleVehicleNumberChange(e.target.value)} placeholder="А123ВС56" className={inputClass} />
               <datalist id="vehicles-list">
                 {vehicles.entries.map((v) => <option key={v.id} value={v.vehicle_number} />)}
               </datalist>
+              <p className="mt-1 text-xs text-slate-500">Введите номер вместе с кодом региона, например А123ВС56</p>
             </div>
             <div>
               <label className={labelClass}>Марка автомобиля</label>
@@ -912,7 +927,7 @@ export function WeighingForm({ onSaved, completionTicketId = null, onCompletionH
               <FileText size={20} className="text-blue-600" />
               <h2 className="text-base font-semibold text-slate-800">Показания весов</h2>
             </div>
-            {formMode === 'dual' && (
+            {formMode === 'dual' && !isDualFirstPass && (
               <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50">
                 <button
                   type="button"
@@ -948,17 +963,19 @@ export function WeighingForm({ onSaved, completionTicketId = null, onCompletionH
             )}
           </div>
 
-          {formMode === 'dual' && !phaseOverride && suggestedPhase && (
+          {formMode === 'dual' && !isDualFirstPass && !phaseOverride && suggestedPhase && (
             <p className="mb-3 text-xs text-slate-500">
               Подсказка по порогу: {suggestedPhase === 'tare' ? 'тара' : 'брутто'}
               {phaseOverride ? '' : ' (можно переопределить кнопками Брутто/Тара)'}
             </p>
           )}
 
-          <div className="grid gap-4 sm:grid-cols-3">
+          <div className={isDualFirstPass ? 'grid gap-4' : 'grid gap-4 sm:grid-cols-3'}>
             <div className={`rounded-xl border-2 p-4 transition ${highlightPhase === 'gross' ? 'border-blue-500 bg-blue-50/30' : 'border-slate-200'}`}>
               <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold text-slate-600">БРУТТО</span>
+                <span className="text-xs font-semibold text-slate-600">
+                  {isDualFirstPass ? 'БРУТТО (ПЕРВОЕ ВЗВЕШИВАНИЕ)' : 'БРУТТО'}
+                </span>
                 <WeightSourceBadge weight={grossWeight} source={grossSource} />
               </div>
               <input
@@ -979,41 +996,47 @@ export function WeighingForm({ onSaved, completionTicketId = null, onCompletionH
               />
               <span className="text-xs text-slate-400">кг</span>
             </div>
-            <div className={`rounded-xl border-2 p-4 transition ${highlightPhase === 'tare' ? 'border-blue-500 bg-blue-50/30' : 'border-slate-200'}`}>
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold text-slate-600">ТАРА</span>
-                <WeightSourceBadge weight={tareWeight} source={tareSource} />
-              </div>
-              <input
-                type="number"
-                value={tareWeight ?? ''}
-                disabled={!editability.tareEditable}
-                onChange={(e) => {
-                  tareAutofillBlocked.current = true;
-                  setTareWeight(parseWeightInput(e.target.value));
-                  setTareSource('manual');
-                  setTareRaw(null);
-                  setTareDatetime(new Date().toISOString());
-                }}
-                onFocus={() => {
-                  if (editability.tareEditable) setActiveField('tare');
-                }}
-                placeholder="0"
-                className="w-full bg-transparent text-2xl font-bold tabular-nums text-slate-800 outline-none disabled:opacity-60"
-              />
-              <span className="text-xs text-slate-400">кг</span>
-            </div>
-            <div className="rounded-xl border-2 border-slate-200 bg-slate-50 p-4">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs font-semibold text-slate-600">НЕТТО</span>
-              </div>
-              <div className="text-2xl font-bold tabular-nums text-slate-800">{netWeightValue != null ? netWeightValue.toLocaleString('ru-RU', { maximumFractionDigits: 2 }) : '—'}</div>
-              <span className="text-xs text-slate-400">кг</span>
-            </div>
+            {!isDualFirstPass && (
+              <>
+                <div className={`rounded-xl border-2 p-4 transition ${highlightPhase === 'tare' ? 'border-blue-500 bg-blue-50/30' : 'border-slate-200'}`}>
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-semibold text-slate-600">ТАРА</span>
+                    <WeightSourceBadge weight={tareWeight} source={tareSource} />
+                  </div>
+                  <input
+                    type="number"
+                    value={tareWeight ?? ''}
+                    disabled={!editability.tareEditable}
+                    onChange={(e) => {
+                      tareAutofillBlocked.current = true;
+                      setTareWeight(parseWeightInput(e.target.value));
+                      setTareSource('manual');
+                      setTareRaw(null);
+                      setTareDatetime(new Date().toISOString());
+                    }}
+                    onFocus={() => {
+                      if (editability.tareEditable) setActiveField('tare');
+                    }}
+                    placeholder="0"
+                    className="w-full bg-transparent text-2xl font-bold tabular-nums text-slate-800 outline-none disabled:opacity-60"
+                  />
+                  <span className="text-xs text-slate-400">кг</span>
+                </div>
+                <div className="rounded-xl border-2 border-slate-200 bg-slate-50 p-4">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-semibold text-slate-600">НЕТТО</span>
+                  </div>
+                  <div className="text-2xl font-bold tabular-nums text-slate-800">{netWeightValue != null ? netWeightValue.toLocaleString('ru-RU', { maximumFractionDigits: 2 }) : '—'}</div>
+                  <span className="text-xs text-slate-400">кг</span>
+                </div>
+              </>
+            )}
           </div>
 
           {appSettings.manual_weight_reason_mode !== 'off' &&
-            (grossSource === 'manual' || tareSource === 'manual') && (
+            (isDualFirstPass
+              ? grossSource === 'manual'
+              : grossSource === 'manual' || tareSource === 'manual') && (
             <div className="mt-3">
               <label className="mb-1 block text-xs font-medium text-slate-600">
                 Причина ручного ввода веса

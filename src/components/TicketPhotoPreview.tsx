@@ -1,8 +1,6 @@
-import { photoUrl, CAMERA_ROLE_LABELS } from '@/lib/cameras';
+import { photoUrl, CAMERA_ROLE_LABELS, collectTicketPhotoItems } from '@/lib/cameras';
 import type { CameraRole, TicketPhoto, WeighingTicket } from '@/lib/storage';
-import { TicketPhotosStorage } from '@/lib/storage';
-
-const ROLE_ORDER: CameraRole[] = ['entry', 'exit', 'overview'];
+import { CamerasStorage, TicketPhotosStorage } from '@/lib/storage';
 
 interface Props {
   ticket: WeighingTicket | null | undefined;
@@ -14,6 +12,7 @@ interface Props {
 }
 
 interface PreviewItem {
+  key: string;
   role: CameraRole;
   path: string;
   label: string;
@@ -28,23 +27,10 @@ function collectFromStubs(ticket: WeighingTicket): PreviewItem[] {
   ];
   for (const [role, path] of stubs) {
     if (path) {
-      items.push({ role, path, label: CAMERA_ROLE_LABELS[role] });
+      items.push({ key: role, role, path, label: CAMERA_ROLE_LABELS[role] });
     }
   }
   return items;
-}
-
-function collectFromPhotos(photos: TicketPhoto[]): PreviewItem[] {
-  const byRole = new Map<CameraRole, string>();
-  for (const photo of photos) {
-    if (photo.status !== 'ok' || !photo.relative_path) continue;
-    byRole.set(photo.camera_role, photo.relative_path);
-  }
-  return ROLE_ORDER.filter((r) => byRole.has(r)).map((role) => ({
-    role,
-    path: byRole.get(role)!,
-    label: CAMERA_ROLE_LABELS[role],
-  }));
 }
 
 function resolveFallbackMessage(photos: TicketPhoto[]): { text: string; tone: string } {
@@ -122,7 +108,7 @@ export function TicketPhotoPreview({
   if (!ticket) return null;
 
   const fromStorage = photos ?? TicketPhotosStorage.forTicket(ticket.id);
-  let items = collectFromPhotos(fromStorage);
+  let items: PreviewItem[] = collectTicketPhotoItems(fromStorage, CamerasStorage.getAll());
   if (items.length === 0) {
     items = collectFromStubs(ticket);
   }
@@ -141,11 +127,11 @@ export function TicketPhotoPreview({
       {!compact && (
         <h4 className="mb-2 text-sm font-semibold text-slate-800">Фотофиксация</h4>
       )}
-      <div className={`grid gap-2 ${compact ? 'grid-cols-3' : 'grid-cols-1 sm:grid-cols-3'}`}>
+      <div className={`grid gap-2 ${compact ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-4'}`}>
         {items.map((item) => {
           const src = photoUrl(item.path);
           return (
-            <div key={item.role} className="overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
+            <div key={item.key} className="overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
               <div className="border-b border-slate-100 px-2 py-1 text-[11px] font-medium text-slate-600">
                 {item.label}
               </div>

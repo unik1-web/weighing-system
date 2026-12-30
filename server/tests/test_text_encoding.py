@@ -13,17 +13,19 @@ from text_encoding import (
 
 class TestVehiclePlateNormalization:
     def test_latin_lookalikes_become_cyrillic(self):
-        assert format_vehicle_plate('A123BC') == 'А123ВС56'
-        assert normalize_vehicle_key('A123BC') == 'а123вс56'
+        assert format_vehicle_plate('A123BC') == 'А123ВС'
+        assert normalize_vehicle_key('A123BC') == 'а123вс'
+        assert format_vehicle_plate('A123BC56') == 'А123ВС56'
 
     def test_spaces_and_dashes_are_stripped(self):
         assert format_vehicle_plate('А 123 ВС 56') == 'А123ВС56'
         assert format_vehicle_plate('А-123-ВС-56') == 'А123ВС56'
         assert normalize_vehicle_key('А 123 ВС 56') == normalize_vehicle_key('А123ВС56')
 
-    def test_missing_region_defaults_to_56(self):
-        assert format_vehicle_plate('А123ВС') == 'А123ВС56'
-        assert normalize_vehicle_key('А123ВС') == 'а123вс56'
+    def test_missing_region_is_not_auto_filled(self):
+        assert format_vehicle_plate('А123ВС') == 'А123ВС'
+        assert normalize_vehicle_key('А123ВС') == 'а123вс'
+        assert normalize_vehicle_key('А123ВС') != normalize_vehicle_key('А123ВС56')
 
     def test_three_digit_region_preserved(self):
         assert format_vehicle_plate('А123ВС777') == 'А123ВС777'

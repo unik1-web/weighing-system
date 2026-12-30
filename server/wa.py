@@ -31,7 +31,6 @@ except ImportError:  # pragma: no cover
 FIREBIRD_CHARSET = 'WIN1251'
 DEFAULT_LABEL = '—'
 DEFAULT_USER = 'SYSDBA'
-DEFAULT_PASSWORD = 'masterkey'
 
 DEFAULT_WA_PATHS = (
     r'C:\Program Files (x86)\WA',
@@ -241,15 +240,17 @@ def _close_connection(conn) -> None:
         pass
 
 
-def connect_wa(db_path: str, user: str = DEFAULT_USER, password: str = DEFAULT_PASSWORD):
+def connect_wa(db_path: str, user: str = DEFAULT_USER, password: str = ''):
     if fdb is None:
         raise RuntimeError(
             'Модуль fdb не установлен. Используйте Python 3.11/3.12: pip install -r server/requirements.txt'
         )
+    if not password:
+        raise ValueError('Не указан пароль Firebird для базы WA')
     return fdb.connect(
         dsn=db_path.strip().replace('\\', '/'),
         user=user or DEFAULT_USER,
-        password=password or DEFAULT_PASSWORD,
+        password=password,
         charset=FIREBIRD_CHARSET,
     )
 
@@ -257,7 +258,7 @@ def connect_wa(db_path: str, user: str = DEFAULT_USER, password: str = DEFAULT_P
 def connect_wa_with_timeout(
     db_path: str,
     user: str = DEFAULT_USER,
-    password: str = DEFAULT_PASSWORD,
+    password: str = '',
     timeout_seconds: float = 8.0,
 ):
     with ThreadPoolExecutor(max_workers=1) as executor:
@@ -774,7 +775,7 @@ def _fetch_sqlite_items(db_path: str, date_str: str) -> list[dict]:
         connection.close()
 
 
-def test_wa_connection(db_path: str, user: str = DEFAULT_USER, password: str = DEFAULT_PASSWORD) -> int:
+def test_wa_connection(db_path: str, user: str = DEFAULT_USER, password: str = '') -> int:
     resolved = resolve_wa_db_path(db_path)
     if not resolved:
         raise ValueError('Не указан путь к базе WA')
@@ -815,7 +816,7 @@ def fetch_wa_items(
     db_path: str,
     date_str: str,
     user: str = DEFAULT_USER,
-    password: str = DEFAULT_PASSWORD,
+    password: str = '',
 ) -> list[dict]:
     resolved = resolve_wa_db_path(db_path)
     if not resolved:
@@ -831,7 +832,7 @@ def fetch_wa_items(
 def fetch_wa_dictionary_names(
     db_path: str,
     user: str = DEFAULT_USER,
-    password: str = DEFAULT_PASSWORD,
+    password: str = '',
 ) -> dict[str, list[Any]]:
     resolved = resolve_wa_db_path(db_path)
     # Pull a wide date range by scanning without date filter via helper reuse:

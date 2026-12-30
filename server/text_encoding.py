@@ -137,7 +137,6 @@ def split_person_names(value) -> list[str]:
     return result
 
 
-DEFAULT_VEHICLE_REGION = '56'
 PLATE_LETTERS = 'АВЕКМНОРСТУХ'
 LATIN_TO_CYRILLIC = str.maketrans({
     'A': 'А',
@@ -186,8 +185,6 @@ def normalize_vehicle_key(number: str) -> str:
     text = _compact_plate(number)
     if not text:
         return ''
-    if not _has_region_suffix(text):
-        text = f'{text}{DEFAULT_VEHICLE_REGION}'
     return text.casefold()
 
 
@@ -197,11 +194,11 @@ def format_vehicle_plate(number: str) -> str:
         return ''
 
     if not _has_region_suffix(compact):
-        compact = f'{compact}{DEFAULT_VEHICLE_REGION}'
+        return _format_plate_body(compact)
 
     region_match = re.search(r'(\d{2,3})$', compact)
     if not region_match:
-        return compact
+        return _format_plate_body(compact)
 
     body = compact[:region_match.start()]
     region = region_match.group(1)
