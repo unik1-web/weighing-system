@@ -16,14 +16,12 @@ import {
   CamerasStorage,
   SettingsStorage,
   type Camera,
-  type CameraRole,
 } from '@/lib/storage';
 import {
   getActiveScaleContext,
   SITE_RUNTIME_UPDATED_EVENT,
 } from '@/lib/site-runtime';
 
-const ROLE_ORDER: CameraRole[] = ['entry', 'overview', 'exit'];
 const REFRESH_MS = 4000;
 
 interface PaneState {
@@ -33,18 +31,11 @@ interface PaneState {
   updatedAt: number | null;
 }
 
-function sortCameras(cams: Camera[]): Camera[] {
-  return [...cams].sort((a, b) => {
-    const ri = ROLE_ORDER.indexOf(a.role);
-    const rj = ROLE_ORDER.indexOf(b.role);
-    if (ri !== rj) return (ri === -1 ? 99 : ri) - (rj === -1 ? 99 : rj);
-    return a.sort_order - b.sort_order || a.name.localeCompare(b.name, 'ru');
-  });
-}
-
 function loadEnabledCameras(siteId: string): Camera[] {
-  return sortCameras(
-    CamerasStorage.forSite(siteId).filter((c) => c.enabled && !!c.capture_url.trim()),
+  // Keep the same order as in Settings: CamerasStorage.forSite sorts by sort_order,
+  // which is the order cameras were added.
+  return CamerasStorage.forSite(siteId).filter(
+    (c) => c.enabled && !!c.capture_url.trim(),
   );
 }
 

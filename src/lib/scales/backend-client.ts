@@ -83,6 +83,8 @@ export async function connectBackendScale(overrides?: {
   host?: string;
   tcpPort?: number;
   serialPath?: string;
+  oleProgId?: string;
+  oleDeviceId?: number;
 }): Promise<{ success: boolean; connected: boolean; adapter_id: ScaleAdapterId; transport: ScaleTransportKind }> {
   return apiPost('/api/scales/connect', overrides ?? {});
 }

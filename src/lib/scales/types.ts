@@ -18,7 +18,9 @@ export type ScaleAdapterId =
 /** Alias for compatibility with stages 1–4. */
 export type ScaleDeviceId = ScaleAdapterId;
 
-export type ScaleTransportKind = 'web_serial' | 'serial' | 'tcp';
+export type ScaleTransportKind = 'web_serial' | 'serial' | 'tcp' | 'ole';
+
+export const OLE_DEFAULT_BAUD_RATE = 19200;
 
 export interface ScaleConnectionProfile {
   transport?: ScaleTransportKind;
@@ -35,6 +37,8 @@ export interface ScaleConnectionProfile {
   host?: string;
   tcpPort?: number;
   serialPath?: string;
+  oleProgId?: string;
+  oleDeviceId?: number;
 }
 
 export interface ScaleAdapter {

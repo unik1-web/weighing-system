@@ -15,6 +15,7 @@ import {
 import { applyVehicleLearningOnComplete } from './vehicle-learning';
 import {
   SCALE_DEVICES,
+  OLE_DEFAULT_BAUD_RATE,
   normalizeAdapterId,
   type ScaleDeviceId,
   type ScaleConnectionProfile as ScalesConnectionProfile,
@@ -994,15 +995,22 @@ export const ScalesStorage = {
       const defaults = SCALE_DEVICES[adapter_id];
       const conn = (scale.connection ?? {}) as ScaleConnectionProfile;
       const transport =
-        conn.transport === 'web_serial' || conn.transport === 'serial' || conn.transport === 'tcp'
+        conn.transport === 'web_serial' ||
+        conn.transport === 'serial' ||
+        conn.transport === 'tcp' ||
+        conn.transport === 'ole'
           ? conn.transport
           : 'serial';
       const connection: ScaleConnectionProfile = {
         transport,
         baudRate:
-          typeof conn.baudRate === 'number' && Number.isFinite(conn.baudRate)
+          typeof conn.baudRate === 'number' &&
+          Number.isFinite(conn.baudRate) &&
+          !(transport === 'ole' && conn.baudRate === 9600)
             ? conn.baudRate
-            : defaults.baudRate,
+            : transport === 'ole'
+              ? OLE_DEFAULT_BAUD_RATE
+              : defaults.baudRate,
         parity:
           conn.parity === 'none' || conn.parity === 'even' || conn.parity === 'odd'
             ? conn.parity
@@ -1021,6 +1029,14 @@ export const ScalesStorage = {
         host: conn.host,
         tcpPort: conn.tcpPort,
         serialPath: normalizeSerialPath(conn.serialPath),
+        oleProgId:
+          typeof conn.oleProgId === 'string' && conn.oleProgId.trim()
+            ? conn.oleProgId.trim()
+            : 'WeightOLE.Enhanced',
+        oleDeviceId:
+          typeof conn.oleDeviceId === 'number' && Number.isFinite(conn.oleDeviceId)
+            ? Math.trunc(conn.oleDeviceId)
+            : 2,
       };
       return {
         ...scale,

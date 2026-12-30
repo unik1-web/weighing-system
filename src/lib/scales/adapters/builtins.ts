@@ -15,6 +15,8 @@ function framing(
     dataBits,
     stopBits,
     lineTerminator,
+    oleProgId: 'WeightOLE.Enhanced',
+    oleDeviceId: 2,
   };
 }
 

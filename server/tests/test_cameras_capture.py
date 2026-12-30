@@ -401,3 +401,105 @@ def test_capture_wall_clock_timeout(api_client, temp_app_root):
         assert elapsed < wall + 2.0, f'elapsed={elapsed:.2f}s wall={wall}'
     finally:
         release.set()
+
+
+def test_capture_works_without_cancel_futures_kwarg(api_client, temp_app_root):
+    """Python 3.8 ThreadPoolExecutor.shutdown has no cancel_futures keyword."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    import cameras as cameras_mod
+
+    class LegacyPool(ThreadPoolExecutor):
+        def shutdown(self, wait=True, *, cancel_futures=False):
+            if cancel_futures:
+                raise TypeError(
+                    "shutdown() got an unexpected keyword argument 'cancel_futures'"
+                )
+            return super().shutdown(wait=wait)
+
+    _seed_site_and_ticket(api_client)
+    _set_video_enabled(temp_app_root, True)
+    with patch.object(cameras_mod, 'ThreadPoolExecutor', LegacyPool):
+        with patch('cameras.grab_frame', return_value=FAKE_JPEG):
+            resp = api_client.post(
+                '/api/cameras/capture',
+                json={'ticket_id': 't-photo-1', 'phase': 'gross', 'site_id': 'site-1'},
+            )
+    assert resp.status_code == 200, resp.get_json()
+    data = resp.get_json()
+    assert data['success'] is True
+    assert len(data['photos']) == 2
+    assert all(p['status'] == 'ok' for p in data['photos'])
+
+
+def test_cleanup_tmp_snapshots_limits_both_dirs(temp_app_root):
+    import os
+    import time
+
+    import cameras as cameras_mod
+
+    photo_root = cameras_mod.get_photo_root()
+    canonical = os.path.join(photo_root, 'tmp')
+    legacy = os.path.join(photo_root, 'Photo', 'tmp')
+    os.makedirs(canonical, exist_ok=True)
+    os.makedirs(legacy, exist_ok=True)
+    now = time.time()
+    for i in range(6):
+        for directory, prefix in ((canonical, 'new'), (legacy, 'old')):
+            path = os.path.join(directory, f'{prefix}_{i}.jpg')
+            with open(path, 'wb') as handle:
+                handle.write(b'x')
+            os.utime(path, (now - i * 60, now - i * 60))
+
+    removed = cameras_mod.cleanup_tmp_snapshots(keep=2, max_age_seconds=3600, force=True)
+
+    assert removed == 10
+    assert sorted(os.listdir(canonical)) == ['new_0.jpg', 'new_1.jpg']
+    assert not os.path.exists(legacy)
+    assert not os.path.exists(os.path.join(photo_root, 'Photo'))
+
+
+def test_cleanup_tmp_snapshots_removes_stale_and_empty_legacy_dir(temp_app_root):
+    import os
+    import time
+
+    import cameras as cameras_mod
+
+    photo_root = cameras_mod.get_photo_root()
+    canonical = os.path.join(photo_root, 'tmp')
+    legacy = os.path.join(photo_root, 'Photo', 'tmp')
+    os.makedirs(canonical, exist_ok=True)
+    os.makedirs(legacy, exist_ok=True)
+    old_path = os.path.join(canonical, 'stale.jpg')
+    with open(old_path, 'wb') as handle:
+        handle.write(b'x')
+    stale_time = time.time() - 7200
+    os.utime(old_path, (stale_time, stale_time))
+    legacy_file = os.path.join(legacy, 'legacy.jpg')
+    with open(legacy_file, 'wb') as handle:
+        handle.write(b'x')
+
+    removed = cameras_mod.cleanup_tmp_snapshots(keep=10, max_age_seconds=3600, force=True)
+
+    assert removed >= 1
+    assert not os.path.exists(old_path)
+    assert not os.path.exists(legacy_file)
+    assert not os.path.exists(legacy)
+    assert not os.path.exists(os.path.join(photo_root, 'Photo'))
+
+
+def test_save_tmp_snapshot_cleans_old_files(temp_app_root, monkeypatch):
+    import os
+
+    import cameras as cameras_mod
+
+    monkeypatch.setattr(cameras_mod, 'TMP_SNAPSHOT_KEEP', 3)
+    monkeypatch.setattr(cameras_mod, 'TMP_CLEANUP_INTERVAL_SECONDS', 0.0)
+    monkeypatch.setattr(cameras_mod, '_last_tmp_cleanup_at', 0.0)
+
+    for _ in range(6):
+        rel = cameras_mod.save_tmp_snapshot(FAKE_JPEG)
+        assert rel.startswith('Photo/tmp/')
+
+    tmp_dir = os.path.join(cameras_mod.get_photo_root(), 'tmp')
+    assert len(os.listdir(tmp_dir)) == 3

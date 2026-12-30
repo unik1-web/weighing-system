@@ -65,6 +65,84 @@ def normalize_adapter_id(raw: Any) -> str:
     return 'microsim-m0601'
 
 
+OLE_DEFAULT_PROG_ID = 'WeightOLE.Enhanced'
+OLE_DEFAULT_DEVICE_ID = 2
+OLE_VARIABLE_STATE_ACTUAL = 0
+
+
+def normalize_ole_prog_id(raw: Any) -> str:
+    if isinstance(raw, str) and raw.strip():
+        return raw.strip()
+    return OLE_DEFAULT_PROG_ID
+
+
+def normalize_ole_device_id(raw: Any) -> int:
+    if raw in (None, ''):
+        return OLE_DEFAULT_DEVICE_ID
+    try:
+        value = int(raw)
+    except (TypeError, ValueError) as exc:
+        raise ValueError('OLE ID устройства должен быть целым числом от 1 до 65535') from exc
+    if value < 1 or value > 65535:
+        raise ValueError('OLE ID устройства должен быть в диапазоне 1..65535')
+    return value
+
+
+def _ole_unwrap(value: Any) -> Any:
+    """Return the result value from win32com dynamic dispatch calls.
+
+    Methods with an ``[out]`` State parameter come back as ``(value, state)``
+    tuples, while simple test doubles may return a scalar.
+    """
+    if isinstance(value, (tuple, list)) and value:
+        return value[0]
+    return value
+
+
+def _ole_read_reading(ole: Any, wid: int) -> tuple[Optional[dict[str, Any]], Optional[str]]:
+    """Read current weight and status bits from a WeightOLE.Enhanced COM object.
+
+    The OLE server accepts 0 instead of a state pointer and then exposes the
+    state of the last queried variable through GetLastVariableState().
+    """
+    try:
+        current = _ole_unwrap(ole.GetCurrent(wid, 0))
+        state = int(_ole_unwrap(ole.GetLastVariableState()))
+        if state != OLE_VARIABLE_STATE_ACTUAL:
+            return None, f'OLE: нет актуальных данных (состояние {state})'
+
+        weight = float(_ole_unwrap(current))
+        status = 0
+        stable = False
+        try:
+            status_value = _ole_unwrap(ole.GetStatus(wid, 0))
+            status_state = int(_ole_unwrap(ole.GetLastVariableState()))
+            if status_state == OLE_VARIABLE_STATE_ACTUAL:
+                status = int(_ole_unwrap(status_value)) & 0xFFFFFFFF
+                stable = bool(status & (1 << 1))
+            else:
+                stable_value = _ole_unwrap(ole.GetIsStable(wid, 0))
+                if int(_ole_unwrap(ole.GetLastVariableState())) == OLE_VARIABLE_STATE_ACTUAL:
+                    stable = bool(_ole_unwrap(stable_value))
+        except Exception:
+            try:
+                stable_value = _ole_unwrap(ole.GetIsStable(wid, 0))
+                if int(_ole_unwrap(ole.GetLastVariableState())) == OLE_VARIABLE_STATE_ACTUAL:
+                    stable = bool(_ole_unwrap(stable_value))
+            except Exception:
+                pass
+
+        return {
+            'weight': weight,
+            'unit': 'kg',
+            'stable': stable,
+            'negative': weight < 0,
+            'raw': f'OLE WID={wid} current={weight:.3f} status=0x{status:08X} state=0',
+        }, None
+    except Exception as exc:
+        return None, f'Ошибка OLE: {exc}'
+
+
 def parse_universal_frame(raw: str) -> Optional[dict[str, Any]]:
     """Mirror of JS parseUniversalFrame — priority = current JS behaviour."""
     original = raw
@@ -497,6 +575,8 @@ class ScaleBackendSession:
         self._serial: Optional[serial.Serial] = None
         self._thread: Optional[threading.Thread] = None
         self._stop = threading.Event()
+        self._ole_ready: Optional[threading.Event] = None
+        self._ole_error: Optional[str] = None
 
     def status(self) -> dict[str, Any]:
         with self._lock:
@@ -555,6 +635,8 @@ class ScaleBackendSession:
         if thread is not None and thread.is_alive():
             thread.join(timeout=2.0)
         self._thread = None
+        self._ole_ready = None
+        self._ole_error = None
         self._stop.clear()
 
     def connect(self, overrides: Optional[dict[str, Any]] = None) -> dict[str, Any]:
@@ -563,7 +645,7 @@ class ScaleBackendSession:
         transport = ctx['transport'] or 'serial'
         if transport == 'web_serial':
             raise ValueError('Транспорт web_serial доступен только в браузере')
-        if transport not in ('tcp', 'serial'):
+        if transport not in ('tcp', 'serial', 'ole'):
             raise ValueError(f'Неизвестный транспорт: {transport}')
 
         connection = dict(ctx['connection'])
@@ -575,6 +657,10 @@ class ScaleBackendSession:
             connection['serialPath'] = normalize_serial_path(overrides['serialPath'])
         elif connection.get('serialPath'):
             connection['serialPath'] = normalize_serial_path(connection['serialPath'])
+        if overrides.get('oleProgId'):
+            connection['oleProgId'] = overrides['oleProgId']
+        if overrides.get('oleDeviceId') is not None:
+            connection['oleDeviceId'] = overrides['oleDeviceId']
 
         adapter_id = ctx['adapter_id']
         self._validate_custom_connection(adapter_id, connection)
@@ -582,6 +668,8 @@ class ScaleBackendSession:
 
         if transport == 'serial':
             return self._connect_serial(ctx, connection, adapter_id)
+        if transport == 'ole':
+            return self._connect_ole(ctx, connection, adapter_id)
         return self._connect_tcp(ctx, connection, adapter_id)
 
     def _validate_custom_connection(self, adapter_id: str, connection: dict[str, Any]) -> None:
@@ -596,6 +684,66 @@ class ScaleBackendSession:
                 re.compile(regex_src)
             except re.error as exc:
                 raise ValueError(f'Некорректное регулярное выражение: {exc}') from exc
+
+    def _connect_ole(
+        self,
+        ctx: dict[str, Any],
+        connection: dict[str, Any],
+        adapter_id: str,
+    ) -> dict[str, Any]:
+        try:
+            import pythoncom  # noqa: F401
+            import win32com.client  # noqa: F401
+        except Exception as exc:
+            raise ValueError(
+                'OLE-транспорт недоступен: установите pywin32 (win32com)'
+            ) from exc
+
+        prog_id = normalize_ole_prog_id(connection.get('oleProgId'))
+        wid = normalize_ole_device_id(connection.get('oleDeviceId'))
+        connection = {
+            **connection,
+            'oleProgId': prog_id,
+            'oleDeviceId': wid,
+        }
+
+        with self._lock:
+            self._connected = False
+            self._adapter_id = adapter_id
+            self._scale_id = ctx['scale_id']
+            self._transport = 'ole'
+            self._connection = connection
+            self._last_reading = None
+            self._error = None
+            self._bytes_received = 0
+            self._last_raw_line = None
+            self._stop.clear()
+            ready = threading.Event()
+            self._ole_ready = ready
+            self._ole_error = None
+
+        self._thread = threading.Thread(
+            target=self._read_loop_ole,
+            args=(prog_id, wid, ready),
+            name='scale-ole-reader',
+            daemon=True,
+        )
+        self._thread.start()
+        if not ready.wait(timeout=10.0):
+            self.disconnect()
+            raise OSError(f'Не удалось запустить OLE-сервер {prog_id}: таймаут')
+        if self._ole_error:
+            error = self._ole_error
+            self.disconnect()
+            raise OSError(f'Не удалось подключиться к OLE-серверу {prog_id}: {error}')
+        logger.info('Scale OLE connected to %s WID=%s adapter=%s', prog_id, wid, adapter_id)
+        return {
+            'connected': True,
+            'adapter_id': adapter_id,
+            'transport': 'ole',
+            'oleProgId': prog_id,
+            'oleDeviceId': wid,
+        }
 
     def _connect_tcp(
         self,
@@ -817,6 +965,58 @@ class ScaleBackendSession:
         with self._lock:
             self._connected = False
         logger.info('Scale serial read loop ended')
+
+    def _read_loop_ole(self, prog_id: str, wid: int, ready: threading.Event) -> None:
+        pythoncom = None
+        com_initialized = False
+        ole = None
+        try:
+            import pythoncom
+            import win32com.client
+
+            pythoncom.CoInitialize()
+            com_initialized = True
+            ole = win32com.client.Dispatch(prog_id)
+            with self._lock:
+                self._connected = True
+                self._error = None
+            ready.set()
+            while not self._stop.is_set():
+                reading, note = _ole_read_reading(ole, wid)
+                with self._lock:
+                    if reading:
+                        self._last_reading = reading
+                        self._last_raw_line = reading['raw']
+                        self._bytes_received += 1
+                        self._error = None
+                    elif note:
+                        self._last_raw_line = note
+                        if note.startswith('Ошибка OLE'):
+                            self._error = note
+                self._stop.wait(0.25)
+        except Exception as exc:
+            with self._lock:
+                self._connected = False
+                self._error = f'Ошибка OLE: {exc}'
+                self._ole_error = str(exc)
+            if not ready.is_set():
+                ready.set()
+        finally:
+            try:
+                if ole is not None:
+                    del ole
+            except Exception:
+                pass
+            if com_initialized and pythoncom is not None:
+                try:
+                    pythoncom.CoUninitialize()
+                except Exception:
+                    pass
+            with self._lock:
+                if self._transport == 'ole':
+                    self._connected = False
+            ready.set()
+            logger.info('Scale OLE read loop ended')
 
 
 _session = ScaleBackendSession()

@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import base64
 import logging
 import json
@@ -97,17 +99,59 @@ app = Flask(__name__)
 CORS(app)
 
 
+_QUIET_HTTP_PREFIXES = (
+    '/api/cameras/',
+    '/api/config',
+    '/api/database',
+    '/api/scales/reading',
+    '/api/scales/status',
+    '/api/health',
+    '/api/storage/paths',
+    '/api/client-log',
+    '/assets/',
+)
+_QUIET_HTTP_PATHS = frozenset({'/', '/favicon.ico', '/vite.svg'})
+
+
+def _is_quiet_http_path(path: str) -> bool:
+    return path in _QUIET_HTTP_PATHS or path.startswith(_QUIET_HTTP_PREFIXES)
+
+
 @app.before_request
 def log_request_start():
     g.request_started_at = time.time()
-    logger.info('HTTP %s %s', request.method, request.path)
+    if not _is_quiet_http_path(request.path):
+        logger.info('HTTP %s %s', request.method, request.path)
 
 
 @app.after_request
 def log_request_end(response):
     started_at = getattr(g, 'request_started_at', None)
     duration_ms = round((time.time() - started_at) * 1000, 1) if started_at else '-'
-    logger.info('HTTP %s %s -> %s (%s ms)', request.method, request.path, response.status_code, duration_ms)
+    if _is_quiet_http_path(request.path) and response.status_code < 400:
+        logger.debug(
+            'HTTP %s %s -> %s (%s ms)',
+            request.method,
+            request.path,
+            response.status_code,
+            duration_ms,
+        )
+    elif response.status_code >= 400:
+        logger.warning(
+            'HTTP %s %s -> %s (%s ms)',
+            request.method,
+            request.path,
+            response.status_code,
+            duration_ms,
+        )
+    else:
+        logger.info(
+            'HTTP %s %s -> %s (%s ms)',
+            request.method,
+            request.path,
+            response.status_code,
+            duration_ms,
+        )
     return response
 
 
@@ -189,6 +233,10 @@ def scales_connect():
         overrides['tcpPort'] = body['tcpPort']
     if body.get('serialPath'):
         overrides['serialPath'] = body['serialPath']
+    if body.get('oleProgId'):
+        overrides['oleProgId'] = body['oleProgId']
+    if body.get('oleDeviceId') is not None:
+        overrides['oleDeviceId'] = body['oleDeviceId']
     session = get_scale_session()
     try:
         result = session.connect(overrides)
@@ -411,7 +459,7 @@ def save_config():
 
     try:
         write_config(config)
-        logger.info('Config saved (%s keys)', len(config))
+        logger.debug('Config saved (%s keys)', len(config))
         return jsonify({'success': True})
     except Exception as exc:
         logger.exception('Config write failed')
@@ -436,7 +484,7 @@ def save_database():
 
     try:
         write_database(data)
-        logger.info('Database saved (%s keys)', len(data))
+        logger.debug('Database saved (%s keys)', len(data))
         return jsonify({'success': True})
     except Exception as exc:
         logger.exception('Database write failed')
@@ -594,7 +642,7 @@ def save_storage():
 
     try:
         write_combined_storage(safe_data)
-        logger.info('Storage saved (%s keys)', len(safe_data))
+        logger.debug('Storage saved (%s keys)', len(safe_data))
         return jsonify({'success': True})
     except Exception as exc:
         logger.exception('Storage write failed')

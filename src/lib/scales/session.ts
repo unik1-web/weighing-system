@@ -93,6 +93,8 @@ export class ScaleSessionImpl implements ScaleSession {
         host: connection.host,
         tcpPort: connection.tcpPort,
         serialPath: connection.serialPath,
+        oleProgId: connection.oleProgId,
+        oleDeviceId: connection.oleDeviceId,
       });
     } catch (err) {
       this.adapterId = null;

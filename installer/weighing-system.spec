@@ -16,15 +16,19 @@ if not os.path.isdir(frontend_dist):
     )
 
 binaries = []
+pypxlib_available = False
 try:
     import pypxlib
 
+    pypxlib_available = True
     pxlib_ctypes_dir = os.path.join(os.path.dirname(pypxlib.__file__), 'pxlib_ctypes')
     for dll_name in ('pxlib_x64.dll', 'pxlib.dll'):
         dll_path = os.path.join(pxlib_ctypes_dir, dll_name)
         if os.path.isfile(dll_path):
             binaries.append((dll_path, 'pypxlib/pxlib_ctypes'))
-except ImportError:
+except Exception:
+    # pypxlib is optional (Metra import); some 32-bit Python builds cannot
+    # import its ctypes bindings (union-by-value callbacks are unsupported).
     pass
 
 hiddenimports = [
@@ -49,11 +53,19 @@ hiddenimports = [
     'jinja2',
     'requests',
     'fdb',
-    'pypxlib',
-    'pypxlib.pxlib_ctypes',
-    'pypxlib.pxlib_ctypes.py3',
+    'pythoncom',
+    'pywintypes',
+    'win32com',
+    'win32com.client',
+    'win32com.client.dynamic',
 ]
-hiddenimports += collect_submodules('pypxlib')
+if pypxlib_available:
+    hiddenimports += [
+        'pypxlib',
+        'pypxlib.pxlib_ctypes',
+        'pypxlib.pxlib_ctypes.py3',
+    ]
+    hiddenimports += collect_submodules('pypxlib')
 
 # Dual-build notes (этап 7 фотофиксация):
 # - Full build (default): may include optional opencv-python-headless for RTSP.

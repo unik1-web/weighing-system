@@ -36,6 +36,7 @@ import { getErrorMessage } from '@/lib/errors';
 import {
   ADAPTER_LIST,
   SCALE_DEVICES,
+  OLE_DEFAULT_BAUD_RATE,
   type ScaleDeviceId,
   type ScaleTransportKind,
   type ScaleConnectionProfile,
@@ -89,6 +90,7 @@ const LAYOUT_OPTIONS: PrintLayout[] = ['act', 'receipt'];
 const NAV_TAB_OPTIONS: NavTabMode[] = ['full', 'compact'];
 const TRANSPORT_OPTIONS: { id: ScaleTransportKind; label: string }[] = [
   { id: 'serial', label: 'Serial COM (сервер / exe)' },
+  { id: 'ole', label: 'OLE-сервер Vescom (WeightOLE)' },
   { id: 'web_serial', label: 'Web Serial (браузер)' },
   { id: 'tcp', label: 'TCP (сервер)' },
 ];
@@ -975,7 +977,14 @@ export function SettingsView({ onSaved }: Props) {
                     onChange={(e) => {
                       const transport = e.target.value as ScaleTransportKind;
                       setPrimaryScale((prev) =>
-                        prev ? patchScaleConnection(prev, { transport }) : prev,
+                        prev
+                          ? patchScaleConnection(
+                              prev,
+                              transport === 'ole'
+                                ? { transport, baudRate: OLE_DEFAULT_BAUD_RATE }
+                                : { transport },
+                            )
+                          : prev,
                       );
                       setSaved(false);
                     }}
@@ -990,9 +999,18 @@ export function SettingsView({ onSaved }: Props) {
                   <label className={labelClass}>Скорость (baud)</label>
                   <input
                     type="number"
-                    value={primaryScale.connection?.baudRate ?? 9600}
+                    value={
+                      primaryScale.connection?.baudRate ??
+                      ((primaryScale.connection?.transport ?? 'serial') === 'ole'
+                        ? OLE_DEFAULT_BAUD_RATE
+                        : 9600)
+                    }
                     onChange={(e) => {
-                      const baudRate = Number(e.target.value) || 9600;
+                      const fallbackBaud =
+                        (primaryScale.connection?.transport ?? 'serial') === 'ole'
+                          ? OLE_DEFAULT_BAUD_RATE
+                          : 9600;
+                      const baudRate = Number(e.target.value) || fallbackBaud;
                       setPrimaryScale((prev) =>
                         prev ? patchScaleConnection(prev, { baudRate }) : prev,
                       );
@@ -1123,6 +1141,46 @@ export function SettingsView({ onSaved }: Props) {
                     </p>
                   </div>
                 )}
+                {(primaryScale.connection?.transport ?? 'serial') === 'ole' && (
+                  <>
+                    <div>
+                      <label className={labelClass}>ProgID OLE-сервера</label>
+                      <input
+                        type="text"
+                        value={primaryScale.connection?.oleProgId ?? 'WeightOLE.Enhanced'}
+                        onChange={(e) => {
+                          const oleProgId = e.target.value;
+                          setPrimaryScale((prev) =>
+                            prev ? patchScaleConnection(prev, { oleProgId }) : prev,
+                          );
+                          setSaved(false);
+                        }}
+                        placeholder="WeightOLE.Enhanced"
+                        className={inputClass}
+                      />
+                    </div>
+                    <div>
+                      <label className={labelClass}>OLE ID устройства</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={65535}
+                        value={primaryScale.connection?.oleDeviceId ?? 2}
+                        onChange={(e) => {
+                          const oleDeviceId = Number(e.target.value) || 2;
+                          setPrimaryScale((prev) =>
+                            prev ? patchScaleConnection(prev, { oleDeviceId }) : prev,
+                          );
+                          setSaved(false);
+                        }}
+                        className={inputClass}
+                      />
+                      <p className="mt-1 text-xs text-slate-500">
+                        Обычно 2 — устройство «Весы» в OLE-сервере Vescom; в StaticTruckScale может использоваться 1 — терминал.
+                      </p>
+                    </div>
+                  </>
+                )}
                 {primaryScale.adapter_id === 'custom' && (
                   <>
                     <div className="sm:col-span-2">
@@ -1174,7 +1232,14 @@ export function SettingsView({ onSaved }: Props) {
                     onChange={(e) => {
                       const transport = e.target.value as ScaleTransportKind;
                       setSpareScale((prev) =>
-                        prev ? patchScaleConnection(prev, { transport }) : prev,
+                        prev
+                          ? patchScaleConnection(
+                              prev,
+                              transport === 'ole'
+                                ? { transport, baudRate: OLE_DEFAULT_BAUD_RATE }
+                                : { transport },
+                            )
+                          : prev,
                       );
                       setSaved(false);
                     }}
@@ -1189,9 +1254,18 @@ export function SettingsView({ onSaved }: Props) {
                   <label className={labelClass}>Скорость (baud)</label>
                   <input
                     type="number"
-                    value={spareScale.connection?.baudRate ?? 9600}
+                    value={
+                      spareScale.connection?.baudRate ??
+                      ((spareScale.connection?.transport ?? 'serial') === 'ole'
+                        ? OLE_DEFAULT_BAUD_RATE
+                        : 9600)
+                    }
                     onChange={(e) => {
-                      const baudRate = Number(e.target.value) || 9600;
+                      const fallbackBaud =
+                        (spareScale.connection?.transport ?? 'serial') === 'ole'
+                          ? OLE_DEFAULT_BAUD_RATE
+                          : 9600;
+                      const baudRate = Number(e.target.value) || fallbackBaud;
                       setSpareScale((prev) =>
                         prev ? patchScaleConnection(prev, { baudRate }) : prev,
                       );
@@ -1230,6 +1304,46 @@ export function SettingsView({ onSaved }: Props) {
                         }}
                         className={inputClass}
                       />
+                    </div>
+                  </>
+                )}
+                {(spareScale.connection?.transport ?? 'serial') === 'ole' && (
+                  <>
+                    <div>
+                      <label className={labelClass}>ProgID OLE-сервера</label>
+                      <input
+                        type="text"
+                        value={spareScale.connection?.oleProgId ?? 'WeightOLE.Enhanced'}
+                        onChange={(e) => {
+                          const oleProgId = e.target.value;
+                          setSpareScale((prev) =>
+                            prev ? patchScaleConnection(prev, { oleProgId }) : prev,
+                          );
+                          setSaved(false);
+                        }}
+                        placeholder="WeightOLE.Enhanced"
+                        className={inputClass}
+                      />
+                    </div>
+                    <div>
+                      <label className={labelClass}>OLE ID устройства</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={65535}
+                        value={spareScale.connection?.oleDeviceId ?? 2}
+                        onChange={(e) => {
+                          const oleDeviceId = Number(e.target.value) || 2;
+                          setSpareScale((prev) =>
+                            prev ? patchScaleConnection(prev, { oleDeviceId }) : prev,
+                          );
+                          setSaved(false);
+                        }}
+                        className={inputClass}
+                      />
+                      <p className="mt-1 text-xs text-slate-500">
+                        Обычно 2 — устройство «Весы» в OLE-сервере Vescom; в StaticTruckScale может использоваться 1 — терминал.
+                      </p>
                     </div>
                   </>
                 )}

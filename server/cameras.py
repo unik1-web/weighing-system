@@ -10,12 +10,13 @@ import ipaddress
 import logging
 import os
 import socket
+import threading
 import time
 import uuid
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Optional
 from urllib.parse import quote, urlsplit, urlunsplit
 
 import requests
@@ -39,6 +40,13 @@ PER_CAMERA_TIMEOUT = 5.0
 # for two slow HTTP cameras under contention.
 CAPTURE_WALL_CLOCK = 15.0
 MAX_WORKERS = 4
+# Live monitor snapshots are temporary: keep only the newest files instead of
+# accumulating one JPEG every few seconds forever.
+TMP_SNAPSHOT_KEEP = 10
+TMP_SNAPSHOT_MAX_AGE_SECONDS = 24 * 60 * 60
+TMP_CLEANUP_INTERVAL_SECONDS = 10.0
+_tmp_cleanup_lock = threading.Lock()
+_last_tmp_cleanup_at = 0.0
 
 CAMERA_ROLES = ('entry', 'exit', 'overview')
 PHOTO_PHASES = ('gross', 'tare')
@@ -53,6 +61,72 @@ def ensure_photo_dirs() -> str:
     os.makedirs(os.path.join(root, 'refs'), exist_ok=True)
     os.makedirs(os.path.join(root, 'tmp'), exist_ok=True)
     return root
+
+
+def cleanup_tmp_snapshots(
+    keep: Optional[int] = None,
+    max_age_seconds: Optional[float] = None,
+    force: bool = False,
+) -> int:
+    """Delete stale temporary monitor snapshots from Photo/tmp.
+
+    Also removes the legacy nested ``Photo/Photo/tmp`` directory contents left
+    by older builds, so both locations stop growing.
+    """
+    global _last_tmp_cleanup_at
+    if keep is None:
+        keep = TMP_SNAPSHOT_KEEP
+    if max_age_seconds is None:
+        max_age_seconds = TMP_SNAPSHOT_MAX_AGE_SECONDS
+    now = time.time()
+    with _tmp_cleanup_lock:
+        if not force and now - _last_tmp_cleanup_at < TMP_CLEANUP_INTERVAL_SECONDS:
+            return 0
+        _last_tmp_cleanup_at = now
+
+    canonical_keep = max(0, int(keep))
+    photo_root = get_photo_root()
+    directories = [
+        (os.path.join(photo_root, 'tmp'), canonical_keep),
+        (os.path.join(photo_root, PHOTO_SUBDIR, 'tmp'), 0),
+    ]
+    removed = 0
+    for directory, dir_keep in directories:
+        if not os.path.isdir(directory):
+            continue
+        entries: list[tuple[float, str]] = []
+        try:
+            with os.scandir(directory) as iterator:
+                for entry in iterator:
+                    try:
+                        if not entry.is_file():
+                            continue
+                        stat = entry.stat()
+                    except OSError:
+                        continue
+                    entries.append((stat.st_mtime, entry.path))
+        except OSError:
+            continue
+        entries.sort(key=lambda item: item[0], reverse=True)
+        for index, (mtime, path) in enumerate(entries):
+            too_many = index >= dir_keep
+            too_old = now - mtime > max_age_seconds
+            if not too_many and not too_old:
+                continue
+            try:
+                os.remove(path)
+                removed += 1
+            except OSError:
+                pass
+
+    # Remove the empty legacy duplicate directory Photo/Photo/tmp.
+    legacy_root = os.path.join(photo_root, PHOTO_SUBDIR)
+    for path in (os.path.join(legacy_root, 'tmp'), legacy_root):
+        try:
+            os.rmdir(path)
+        except OSError:
+            pass
+    return removed
 
 
 def _config_bool(key: str, default: bool = False) -> bool:
@@ -550,8 +624,12 @@ def _capture_parallel(
             )
             fut.cancel()
     finally:
-        # Do not block HTTP on hung RTSP workers
-        pool.shutdown(wait=False, cancel_futures=True)
+        # Do not block HTTP on hung RTSP workers. cancel_futures is available
+        # only since Python 3.9 (the 32-bit build uses Python 3.8).
+        try:
+            pool.shutdown(wait=False, cancel_futures=True)
+        except TypeError:
+            pool.shutdown(wait=False)
     return photos
 
 
@@ -632,6 +710,7 @@ def save_tmp_snapshot(jpeg: bytes) -> str:
     absolute = os.path.join(get_photo_root(), 'tmp', name)
     with open(absolute, 'wb') as handle:
         handle.write(jpeg)
+    cleanup_tmp_snapshots()
     return _rel_from_app(absolute)
 
 

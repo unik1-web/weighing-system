@@ -22,6 +22,7 @@ import {
 } from './storage';
 import {
   SCALE_DEVICES,
+  OLE_DEFAULT_BAUD_RATE,
   getAdapter,
   normalizeAdapterId as normalizeAdapterIdFromRegistry,
   connectionFromAdapter,
@@ -88,7 +89,7 @@ function normalizeAdapterId(raw: unknown): ScaleDeviceId {
 }
 
 function normalizeTransport(raw: unknown): ScaleTransportKind {
-  if (raw === 'web_serial' || raw === 'serial' || raw === 'tcp') return raw;
+  if (raw === 'web_serial' || raw === 'serial' || raw === 'tcp' || raw === 'ole') return raw;
   return 'serial';
 }
 
@@ -105,20 +106,33 @@ export function normalizeScaleConnection(
       : defaults.parity;
   const dataBits = src.dataBits === 7 || src.dataBits === 8 ? src.dataBits : defaults.dataBits;
   const stopBits = src.stopBits === 1 || src.stopBits === 2 ? src.stopBits : defaults.stopBits;
+  const transport = normalizeTransport(src.transport ?? defaults.transport);
   return {
     ...defaults,
     ...src,
-    transport: normalizeTransport(src.transport ?? defaults.transport),
+    transport,
     baudRate:
-      typeof src.baudRate === 'number' && Number.isFinite(src.baudRate)
+      typeof src.baudRate === 'number' &&
+      Number.isFinite(src.baudRate) &&
+      !(transport === 'ole' && src.baudRate === 9600)
         ? src.baudRate
-        : defaults.baudRate,
+        : transport === 'ole'
+          ? OLE_DEFAULT_BAUD_RATE
+          : defaults.baudRate,
     parity,
     dataBits,
     stopBits,
     lineTerminator:
       typeof src.lineTerminator === 'string' ? src.lineTerminator : defaults.lineTerminator,
     serialPath: normalizeSerialPath(src.serialPath ?? defaults.serialPath),
+    oleProgId:
+      typeof src.oleProgId === 'string' && src.oleProgId.trim()
+        ? src.oleProgId.trim()
+        : defaults.oleProgId ?? 'WeightOLE.Enhanced',
+    oleDeviceId:
+      typeof src.oleDeviceId === 'number' && Number.isFinite(src.oleDeviceId)
+        ? Math.trunc(src.oleDeviceId)
+        : defaults.oleDeviceId ?? 2,
   };
 }
 

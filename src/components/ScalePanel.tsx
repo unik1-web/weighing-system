@@ -43,6 +43,14 @@ export function ScalePanel({
     }
   }, [deviceId, connected]);
 
+  const oleDeviceId = useMemo(() => {
+    try {
+      return getActiveScaleContext().activeScale.connection.oleDeviceId ?? 2;
+    } catch {
+      return 2;
+    }
+  }, [deviceId, connected]);
+
   useEffect(() => {
     if (transport !== 'serial') return;
     try {
@@ -63,6 +71,12 @@ export function ScalePanel({
         try {
           const res = await fetchScaleReading();
           if (!res.connected || res.reading) return;
+          if (transport === 'ole') {
+            setIoHint(
+              'OLE-сервер подключён, но актуальные показания не поступают. Проверьте, что OLE-сервер Vescom запущен и в его конфигурации есть устройство с выбранным OLE ID.',
+            );
+            return;
+          }
           const bytes = res.bytes_received ?? 0;
           if (bytes === 0) {
             setIoHint(
@@ -83,7 +97,7 @@ export function ScalePanel({
       })();
     }, 2500);
     return () => window.clearTimeout(timer);
-  }, [connected, reading]);
+  }, [connected, reading, transport]);
 
   const needsWebSerial = transport === 'web_serial';
   const usesBackendSerial = transport === 'serial';
@@ -140,6 +154,13 @@ export function ScalePanel({
           <ChevronDown size={16} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-slate-400" />
         </div>
       </div>
+
+      {transport === 'ole' && (
+        <div className="mb-4 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs text-slate-500">
+          Источник: OLE-сервер Vescom (WeightOLE), OLE ID устройства:{' '}
+          <span className="font-semibold text-slate-700">{oleDeviceId}</span>
+        </div>
+      )}
 
       {usesBackendSerial && (
         <div className="mb-4">

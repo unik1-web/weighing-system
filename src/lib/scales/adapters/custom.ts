@@ -16,6 +16,8 @@ const CUSTOM_DEFAULTS: ScaleConnectionProfile = {
   host: '127.0.0.1',
   tcpPort: 9001,
   serialPath: '',
+  oleProgId: 'WeightOLE.Enhanced',
+  oleDeviceId: 2,
 };
 
 export const customAdapter: ScaleAdapter = {

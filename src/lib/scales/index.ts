@@ -8,6 +8,7 @@ export type {
   ScaleDeviceConfig,
   ScaleSession,
 } from './types';
+export { OLE_DEFAULT_BAUD_RATE } from './types';
 
 export {
   parseUniversalFrame,
