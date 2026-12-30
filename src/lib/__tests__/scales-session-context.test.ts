@@ -39,9 +39,9 @@ beforeEach(() => {
 });
 
 describe('active scale context → adapter/connection', () => {
-  it('connectionFromDevice includes transport web_serial', () => {
+  it('connectionFromDevice includes transport serial', () => {
     const c = connectionFromDevice('cas');
-    expect(c.transport).toBe('web_serial');
+    expect(c.transport).toBe('serial');
     expect(c.parity).toBe('even');
     expect(c.dataBits).toBe(7);
   });
@@ -70,7 +70,7 @@ describe('active scale context → adapter/connection', () => {
       stopBits: 1,
       lineTerminator: '\r',
     });
-    expect(n.transport).toBe('web_serial');
+    expect(n.transport).toBe('serial');
   });
 
   it('switch to spare uses spare adapter connection', () => {

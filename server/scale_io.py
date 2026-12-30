@@ -467,7 +467,7 @@ def get_active_scale_context_from_db() -> dict[str, Any]:
     defaults = DEFAULT_FRAMING.get(adapter_id, DEFAULT_FRAMING['microsim-m0601'])
     merged = {**defaults, **connection}
     if not merged.get('transport'):
-        merged['transport'] = 'web_serial'
+        merged['transport'] = 'serial'
 
     return {
         'site_id': site_id,
@@ -475,7 +475,7 @@ def get_active_scale_context_from_db() -> dict[str, Any]:
         'scale_role': active.get('role') or active_set,
         'adapter_id': adapter_id,
         'connection': merged,
-        'transport': merged.get('transport') or 'web_serial',
+        'transport': merged.get('transport') or 'serial',
     }
 
 
@@ -560,7 +560,7 @@ class ScaleBackendSession:
     def connect(self, overrides: Optional[dict[str, Any]] = None) -> dict[str, Any]:
         overrides = overrides or {}
         ctx = get_active_scale_context_from_db()
-        transport = ctx['transport'] or 'web_serial'
+        transport = ctx['transport'] or 'serial'
         if transport == 'web_serial':
             raise ValueError('Транспорт web_serial доступен только в браузере')
         if transport not in ('tcp', 'serial'):

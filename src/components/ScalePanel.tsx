@@ -37,9 +37,9 @@ export function ScalePanel({
 
   const transport = useMemo(() => {
     try {
-      return getActiveScaleContext().activeScale.connection.transport ?? 'web_serial';
+      return getActiveScaleContext().activeScale.connection.transport ?? 'serial';
     } catch {
-      return 'web_serial' as const;
+      return 'serial' as const;
     }
   }, [deviceId, connected]);
 

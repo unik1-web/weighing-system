@@ -89,7 +89,7 @@ function normalizeAdapterId(raw: unknown): ScaleDeviceId {
 
 function normalizeTransport(raw: unknown): ScaleTransportKind {
   if (raw === 'web_serial' || raw === 'serial' || raw === 'tcp') return raw;
-  return 'web_serial';
+  return 'serial';
 }
 
 /** Soft-normalize connection: default transport, fill framing gaps from adapter defaults. */

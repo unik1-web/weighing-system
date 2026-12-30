@@ -996,7 +996,7 @@ export const ScalesStorage = {
       const transport =
         conn.transport === 'web_serial' || conn.transport === 'serial' || conn.transport === 'tcp'
           ? conn.transport
-          : 'web_serial';
+          : 'serial';
       const connection: ScaleConnectionProfile = {
         transport,
         baudRate:

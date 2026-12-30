@@ -9,7 +9,7 @@ function framing(
   lineTerminator: string,
 ): ScaleConnectionProfile {
   return {
-    transport: 'web_serial',
+    transport: 'serial',
     baudRate,
     parity,
     dataBits,

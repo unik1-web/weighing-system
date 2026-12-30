@@ -88,9 +88,9 @@ import { SerialPortSelect } from '@/components/SerialPortSelect';
 const LAYOUT_OPTIONS: PrintLayout[] = ['act', 'receipt'];
 const NAV_TAB_OPTIONS: NavTabMode[] = ['full', 'compact'];
 const TRANSPORT_OPTIONS: { id: ScaleTransportKind; label: string }[] = [
+  { id: 'serial', label: 'Serial COM (сервер / exe)' },
   { id: 'web_serial', label: 'Web Serial (браузер)' },
   { id: 'tcp', label: 'TCP (сервер)' },
-  { id: 'serial', label: 'Serial COM (сервер / exe)' },
 ];
 
 function patchScaleConnection(
@@ -111,7 +111,7 @@ interface Props {
   onSaved?: () => void;
 }
 
-type SettingsSection = 'general' | 'site' | 'integrations' | 'data';
+type SettingsSection = 'general' | 'site' | 'cameras' | 'integrations' | 'data';
 
 export function SettingsView({ onSaved }: Props) {
   const { isAdmin, session, displayName } = useAuth();
@@ -728,31 +728,39 @@ export function SettingsView({ onSaved }: Props) {
 
   return (
     <div className="space-y-6 max-w-5xl">
-      <div className="flex items-center gap-2">
-        <Settings size={22} className="text-blue-600" />
-        <h2 className="text-lg font-bold text-slate-800">Настройки</h2>
-      </div>
-
-      <div className="inline-flex flex-wrap gap-1 rounded-2xl border border-slate-200 bg-white p-1 shadow-sm">
-        {([
-          ['general', 'Общие'],
-          ['site', 'Площадка и камеры'],
-          ['integrations', 'Интеграции'],
-          ['data', 'Данные'],
-        ] as const).map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setActiveSection(id)}
-            className={`rounded-xl px-4 py-2 text-sm font-semibold transition ${
-              activeSection === id
-                ? 'bg-blue-600 text-white shadow-sm'
-                : 'text-slate-600 hover:bg-slate-50 hover:text-slate-800'
-            }`}
+      <div className="sticky top-16 z-20 -mx-1 bg-slate-100/95 px-1 py-2 backdrop-blur-sm">
+        <div className="flex min-w-0 items-center gap-2 rounded-2xl border border-slate-200 bg-white p-1.5 pl-3 shadow-sm">
+          <div className="flex shrink-0 items-center gap-2 pr-1">
+            <Settings size={20} className="text-blue-600" />
+            <h2 className="text-lg font-bold text-slate-800 whitespace-nowrap">Настройки</h2>
+          </div>
+          <div className="h-6 w-px shrink-0 bg-slate-200" aria-hidden="true" />
+          <nav
+            className="flex min-w-0 flex-1 flex-nowrap gap-1 overflow-x-auto rounded-xl bg-slate-50 p-1"
+            aria-label="Разделы настроек"
           >
-            {label}
-          </button>
-        ))}
+            {([
+              ['general', 'Общие'],
+              ['site', 'Площадка'],
+              ['cameras', 'Камеры'],
+              ['integrations', 'Интеграции'],
+              ['data', 'Данные'],
+            ] as const).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setActiveSection(id)}
+                className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-semibold transition ${
+                  activeSection === id
+                    ? 'bg-blue-600 text-white shadow-sm'
+                    : 'text-slate-600 hover:bg-white hover:text-slate-800'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+        </div>
       </div>
 
       <div className={sectionCardClass('general')}>
@@ -963,7 +971,7 @@ export function SettingsView({ onSaved }: Props) {
                 <div>
                   <label className={labelClass}>Транспорт</label>
                   <select
-                    value={primaryScale.connection?.transport ?? 'web_serial'}
+                    value={primaryScale.connection?.transport ?? 'serial'}
                     onChange={(e) => {
                       const transport = e.target.value as ScaleTransportKind;
                       setPrimaryScale((prev) =>
@@ -1063,7 +1071,7 @@ export function SettingsView({ onSaved }: Props) {
                     className={inputClass}
                   />
                 </div>
-                {(primaryScale.connection?.transport ?? 'web_serial') === 'tcp' && (
+                {(primaryScale.connection?.transport ?? 'serial') === 'tcp' && (
                   <>
                     <div>
                       <label className={labelClass}>TCP host</label>
@@ -1096,7 +1104,7 @@ export function SettingsView({ onSaved }: Props) {
                     </div>
                   </>
                 )}
-                {(primaryScale.connection?.transport ?? 'web_serial') === 'serial' && (
+                {(primaryScale.connection?.transport ?? 'serial') === 'serial' && (
                   <div className="sm:col-span-2">
                     <label className={labelClass}>COM-порт (сервер / exe)</label>
                     <SerialPortSelect
@@ -1162,7 +1170,7 @@ export function SettingsView({ onSaved }: Props) {
                 <div>
                   <label className={labelClass}>Транспорт</label>
                   <select
-                    value={spareScale.connection?.transport ?? 'web_serial'}
+                    value={spareScale.connection?.transport ?? 'serial'}
                     onChange={(e) => {
                       const transport = e.target.value as ScaleTransportKind;
                       setSpareScale((prev) =>
@@ -1192,7 +1200,7 @@ export function SettingsView({ onSaved }: Props) {
                     className={inputClass}
                   />
                 </div>
-                {(spareScale.connection?.transport ?? 'web_serial') === 'tcp' && (
+                {(spareScale.connection?.transport ?? 'serial') === 'tcp' && (
                   <>
                     <div>
                       <label className={labelClass}>TCP host</label>
@@ -1308,7 +1316,7 @@ export function SettingsView({ onSaved }: Props) {
       </div>
 
       {shouldShowCameraSettings(cameraCaps, cameras.length > 0) && (
-        <div className={sectionCardClass('site')}>
+        <div className={sectionCardClass('cameras')}>
           <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
             <CameraIcon size={18} className="text-blue-600" />
             <h3 className="text-sm font-semibold text-slate-800">Камеры и фото</h3>

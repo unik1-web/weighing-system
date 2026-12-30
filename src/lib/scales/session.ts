@@ -19,7 +19,7 @@ type StatusListener = (connected: boolean) => void;
 type ErrorListener = (message: string) => void;
 
 function resolveTransport(connection: ScaleConnectionProfile): ScaleTransportKind {
-  return connection.transport ?? 'web_serial';
+  return connection.transport ?? 'serial';
 }
 
 /**
