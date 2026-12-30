@@ -36,9 +36,39 @@ export interface SerialPortInfo {
   hwid: string;
 }
 
+export interface SerialDriverInfo {
+  friendly_name?: string;
+  manufacturer?: string;
+  driver_key?: string;
+  service?: string;
+  name?: string;
+  provider?: string;
+  version?: string;
+  date?: string;
+  inf?: string;
+}
+
+export interface SerialDriverCheckResponse {
+  success: boolean;
+  port: string;
+  found: boolean;
+  device: SerialPortInfo | null;
+  driver: SerialDriverInfo | null;
+  is_ch340: boolean;
+  driver_present: boolean;
+  busy_by_app: boolean;
+  supported: boolean;
+  ok: boolean;
+  message: string;
+}
+
 export async function fetchSerialPorts(): Promise<SerialPortInfo[]> {
   const res = await apiGet<{ success: boolean; ports: SerialPortInfo[] }>('/api/scales/serial-ports');
   return res.ports ?? [];
+}
+
+export async function checkSerialDriver(port: string): Promise<SerialDriverCheckResponse> {
+  return apiGet<SerialDriverCheckResponse>('/api/scales/check-driver', { port });
 }
 
 export async function fetchScaleContext(): Promise<ScaleContextResponse> {

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
 import socket
 import threading
@@ -265,6 +266,152 @@ def list_serial_ports() -> list[dict[str, str]]:
         )
     result.sort(key=lambda item: item['device'])
     return result
+
+
+def _read_windows_serial_driver_info(port: str) -> Optional[dict[str, Any]]:
+    """Read bound Windows driver details for a COM port from the registry."""
+    if os.name != 'nt':
+        return None
+    try:
+        import winreg
+    except ImportError:
+        return None
+
+    target_port = normalize_serial_path(port).upper()
+    try:
+        root = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r'SYSTEM\CurrentControlSet\Enum\USB')
+    except OSError:
+        return None
+
+    try:
+        index = 0
+        while True:
+            try:
+                vid_name = winreg.EnumKey(root, index)
+            except OSError:
+                break
+            index += 1
+            try:
+                vid_key = winreg.OpenKey(root, vid_name)
+            except OSError:
+                continue
+            sub_index = 0
+            while True:
+                try:
+                    instance_name = winreg.EnumKey(vid_key, sub_index)
+                except OSError:
+                    break
+                sub_index += 1
+                try:
+                    instance = winreg.OpenKey(vid_key, instance_name)
+                    params = winreg.OpenKey(instance, r'Device Parameters')
+                    port_name = str(winreg.QueryValueEx(params, 'PortName')[0])
+                except OSError:
+                    continue
+                if normalize_serial_path(port_name).upper() != target_port:
+                    continue
+
+                info: dict[str, Any] = {}
+                for key_name, field in (
+                    ('FriendlyName', 'friendly_name'),
+                    ('Mfg', 'manufacturer'),
+                    ('Driver', 'driver_key'),
+                    ('Service', 'service'),
+                ):
+                    try:
+                        info[field] = winreg.QueryValueEx(instance, key_name)[0]
+                    except OSError:
+                        pass
+                driver_key = info.get('driver_key')
+                if driver_key:
+                    try:
+                        class_key = winreg.OpenKey(
+                            winreg.HKEY_LOCAL_MACHINE,
+                            f'SYSTEM\\CurrentControlSet\\Control\\Class\\{driver_key}',
+                        )
+                        for key_name, field in (
+                            ('DriverDesc', 'name'),
+                            ('ProviderName', 'provider'),
+                            ('DriverVersion', 'version'),
+                            ('DriverDate', 'date'),
+                            ('InfPath', 'inf'),
+                        ):
+                            try:
+                                info[field] = winreg.QueryValueEx(class_key, key_name)[0]
+                            except OSError:
+                                pass
+                    except OSError:
+                        pass
+                return info
+        return None
+    finally:
+        try:
+            winreg.CloseKey(root)
+        except OSError:
+            pass
+
+
+def check_serial_driver(port: str) -> dict[str, Any]:
+    """Check that the COM port exists and report the bound USB-serial driver."""
+    normalized = normalize_serial_path(port)
+    if not normalized:
+        raise ValueError('Укажите COM-порт для проверки')
+
+    ports = list_serial_ports()
+    device = next(
+        (
+            item for item in ports
+            if normalize_serial_path(item.get('device', '')).upper() == normalized.upper()
+        ),
+        None,
+    )
+    found = device is not None
+    driver_info = _read_windows_serial_driver_info(normalized) if found else None
+    hwid = str((device or {}).get('hwid') or '')
+    description = str((device or {}).get('description') or '')
+    is_ch340 = bool(re.search(r'1A86.*7523|CH340|CH341', f'{hwid} {description}', re.I))
+
+    session = get_scale_session()
+    with session._lock:
+        busy_by_app = bool(
+            session._connected
+            and session._transport == 'serial'
+            and normalize_serial_path(session._connection.get('serialPath')).upper() == normalized.upper()
+        )
+
+    driver_present = bool(driver_info) if os.name == 'nt' else found
+    ok = found and (driver_present or not is_ch340)
+
+    if not found:
+        message = (
+            f'Порт {normalized} не найден. Подключите адаптер и проверьте драйвер CH340 '
+            '(USB-SERIAL CH340).'
+        )
+    elif is_ch340 and driver_info:
+        provider = driver_info.get('provider') or 'WCH'
+        version = driver_info.get('version') or 'версия неизвестна'
+        inf = driver_info.get('inf') or ''
+        inf_suffix = f', {inf}' if inf else ''
+        message = f'Драйвер CH340/CH341 установлен: {provider} {version}{inf_suffix}. Порт {normalized} найден.'
+    elif is_ch340:
+        message = f'Порт {normalized} найден (CH340), но не удалось прочитать сведения о драйвере.'
+    else:
+        message = f'Порт {normalized} найден.'
+    if busy_by_app:
+        message += ' Порт уже открыт приложением.'
+
+    return {
+        'port': normalized,
+        'found': found,
+        'device': device,
+        'driver': driver_info,
+        'is_ch340': is_ch340,
+        'driver_present': driver_present,
+        'busy_by_app': busy_by_app,
+        'supported': found,
+        'ok': ok,
+        'message': message,
+    }
 
 
 def parse_frame(adapter_id: str, line: str, connection: dict[str, Any]) -> Optional[dict[str, Any]]:

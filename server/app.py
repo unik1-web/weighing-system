@@ -58,7 +58,12 @@ from reo_client import (
     is_reo_test_successful,
     post_reo_import,
 )
-from scale_io import get_active_scale_context_from_db, get_scale_session, list_serial_ports
+from scale_io import (
+    check_serial_driver,
+    get_active_scale_context_from_db,
+    get_scale_session,
+    list_serial_ports,
+)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 if getattr(sys, 'frozen', False):
@@ -151,6 +156,21 @@ def scales_context():
 @app.get('/api/scales/serial-ports')
 def scales_serial_ports():
     return jsonify({'success': True, 'ports': list_serial_ports()})
+
+
+@app.get('/api/scales/check-driver')
+def scales_check_driver():
+    port = (request.args.get('port') or '').strip()
+    if not port:
+        return error_response('Укажите COM-порт для проверки драйвера')
+    try:
+        result = check_serial_driver(port)
+        return jsonify({'success': True, **result})
+    except ValueError as exc:
+        return error_response(str(exc), 400)
+    except Exception as exc:
+        logger.exception('Scale driver check failed')
+        return error_response(f'Ошибка проверки драйвера: {exc}')
 
 
 @app.get('/api/scales/status')

@@ -14,6 +14,7 @@ export interface BrowseResult {
   directories: BrowseEntry[];
   files: BrowseEntry[];
   mode: 'file' | 'directory';
+  warning?: string | null;
 }
 
 interface Props {
@@ -42,10 +43,12 @@ export function PathBrowserModal({
   const [files, setFiles] = useState<BrowseEntry[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
 
   const loadPath = useCallback(async (path?: string) => {
     setLoading(true);
     setError(null);
+    setWarning(null);
     try {
       const params: Record<string, string> = { mode };
       if (path) params.path = path;
@@ -57,6 +60,7 @@ export function PathBrowserModal({
       setRoots(result.roots);
       setDirectories(result.directories);
       setFiles(result.files);
+      setWarning(result.warning ?? null);
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : 'Не удалось открыть каталог';
       if (message.includes('API endpoint not found') || message.includes('Конечная точка API')) {
@@ -84,7 +88,9 @@ export function PathBrowserModal({
         <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
           <div>
             <h3 className="text-base font-semibold text-slate-800">{title}</h3>
-            <p className="mt-1 text-xs text-slate-500 break-all">{currentPath || 'Загрузка...'}</p>
+            <p className="mt-1 text-xs text-slate-500 break-all">
+              {currentPath || (loading ? 'Загрузка...' : 'Каталог не выбран')}
+            </p>
           </div>
           <button
             type="button"
@@ -124,6 +130,9 @@ export function PathBrowserModal({
             <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>
           ) : (
             <div className="space-y-1">
+              {warning && (
+                <p className="mb-2 rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">{warning}</p>
+              )}
               {directories.map((entry) => (
                 <button
                   key={entry.path}

@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ChevronDown, RefreshCw } from 'lucide-react';
-import { fetchSerialPorts, type SerialPortInfo } from '@/lib/scales/backend-client';
+import { AlertCircle, CheckCircle2, ChevronDown, Loader2, RefreshCw, ShieldCheck } from 'lucide-react';
+import {
+  checkSerialDriver,
+  fetchSerialPorts,
+  type SerialPortInfo,
+} from '@/lib/scales/backend-client';
 import { normalizeSerialPath } from '@/lib/scales/serial-path';
 
 interface Props {
@@ -23,6 +27,8 @@ export function SerialPortSelect({
   const [ports, setPorts] = useState<SerialPortInfo[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [driverChecking, setDriverChecking] = useState(false);
+  const [driverResult, setDriverResult] = useState<{ ok: boolean; message: string } | null>(null);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -44,6 +50,27 @@ export function SerialPortSelect({
   const normalizedValue = normalizeSerialPath(value);
   const hasKnownPort = ports.some((p) => p.device === normalizedValue);
   const selectValue = hasKnownPort ? normalizedValue : allowManual && normalizedValue ? '__manual__' : normalizedValue;
+
+  useEffect(() => {
+    setDriverResult(null);
+  }, [normalizedValue]);
+
+  const checkDriver = useCallback(async () => {
+    if (!normalizedValue) return;
+    setDriverChecking(true);
+    setDriverResult(null);
+    try {
+      const result = await checkSerialDriver(normalizedValue);
+      setDriverResult({ ok: result.ok, message: result.message });
+    } catch (err) {
+      setDriverResult({
+        ok: false,
+        message: err instanceof Error ? err.message : 'Не удалось проверить драйвер',
+      });
+    } finally {
+      setDriverChecking(false);
+    }
+  }, [normalizedValue]);
 
   return (
     <div className={className}>
@@ -100,6 +127,36 @@ export function SerialPortSelect({
           }
         />
       )}
+      <div className="mt-2 flex flex-wrap items-start gap-2">
+        <button
+          type="button"
+          disabled={disabled || !normalizedValue || driverChecking}
+          onClick={() => void checkDriver()}
+          title="Проверить драйвер выбранного COM-порта"
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+        >
+          {driverChecking ? (
+            <Loader2 size={14} className="animate-spin" />
+          ) : (
+            <ShieldCheck size={14} />
+          )}
+          {driverChecking ? 'Проверка драйвера...' : 'Проверить драйвер'}
+        </button>
+        {driverResult && (
+          <p
+            className={`flex min-w-0 items-start gap-1.5 text-xs ${
+              driverResult.ok ? 'text-emerald-700' : 'text-amber-700'
+            }`}
+          >
+            {driverResult.ok ? (
+              <CheckCircle2 size={14} className="mt-0.5 shrink-0" />
+            ) : (
+              <AlertCircle size={14} className="mt-0.5 shrink-0" />
+            )}
+            <span>{driverResult.message}</span>
+          </p>
+        )}
+      </div>
       {loadError && <p className="mt-1 text-xs text-amber-700">{loadError}</p>}
       {!loadError && ports.length === 0 && !loading && (
         <p className="mt-1 text-xs text-slate-500">
