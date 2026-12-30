@@ -4,6 +4,7 @@ import {
   hasVehicleRegion,
   normalizeVehicleKey,
   validateVehiclePlate,
+  VEHICLE_PLATE_INVALID_MESSAGE,
   VEHICLE_REGION_REQUIRED_MESSAGE,
 } from '../vehicle-plate';
 import { formatPersonName, formatVehicleBrand } from '../text-format';
@@ -33,6 +34,16 @@ describe('vehicle plate normalization', () => {
     expect(validateVehiclePlate('А123ВС')).toBe(VEHICLE_REGION_REQUIRED_MESSAGE);
     expect(validateVehiclePlate('')).toBe('Укажите номер автомобиля');
     expect(validateVehiclePlate('А123ВС56')).toBeNull();
+  });
+
+  it('validates plate format and region code', () => {
+    expect(validateVehiclePlate('A123BC56')).toBeNull();
+    expect(validateVehiclePlate('А 123 ВС 56')).toBeNull();
+    expect(validateVehiclePlate('А123ВС777')).toBeNull();
+    expect(validateVehiclePlate('А12ВС56')).toBe(VEHICLE_PLATE_INVALID_MESSAGE);
+    expect(validateVehiclePlate('А123ВС5')).toBe(VEHICLE_PLATE_INVALID_MESSAGE);
+    expect(validateVehiclePlate('А123ВС00')).toBe(VEHICLE_PLATE_INVALID_MESSAGE);
+    expect(validateVehiclePlate('1234АА56')).toBe(VEHICLE_PLATE_INVALID_MESSAGE);
   });
 
   it('returns empty for blank input', () => {

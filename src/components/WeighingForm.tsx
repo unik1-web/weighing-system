@@ -494,6 +494,7 @@ export function WeighingForm({ onSaved, completionTicketId = null, onCompletionH
 
   const requiredFilled =
     !!vehicleNumber && !!driverName && !!cargoName && !!shipperName && !!receiverName && !!carrierName;
+  const vehiclePlateError = vehicleNumber.trim() ? validateVehiclePlate(vehicleNumber) : null;
 
   const handleSaveSingle = async () => {
     setError(null);
@@ -761,21 +762,24 @@ export function WeighingForm({ onSaved, completionTicketId = null, onCompletionH
       setLastTicket(ticket);
       setSuccess('Взвешивание завершено и сохранено.');
       onSaved(ticket);
+      // Двойное взвешивание завершено: автоматически открываем печать акта,
+      // затем сразу готовим пустой талон для следующего автомобиля.
+      window.dispatchEvent(new CustomEvent('print-ticket', { detail: ticket }));
+      resetFormFields();
+      setLastTicket(null);
+      exitCompletion();
+      const settings = SettingsStorage.getAppSettings();
+      setAppSettings(settings);
+      setFormMode(settings.weighing_mode_default);
+      setIncompleteRefresh((n) => n + 1);
       setCapturePending(true);
       const secondPhase = editability.grossEditable ? 'gross' as const : 'tare' as const;
       void triggerCaptureAfterSave(ticket.id, [secondPhase], ticket.site_id).then((cap) => {
         if (cap.message) {
           setSuccess(`Взвешивание завершено и сохранено. ${cap.message}`);
         }
-        const refreshed = TicketStorage.getById(ticket.id);
-        if (refreshed) setLastTicket(refreshed);
       }).finally(() => {
         setCapturePending(false);
-        setSaveLocked(true);
-        exitCompletion();
-        const settings = SettingsStorage.getAppSettings();
-        setAppSettings(settings);
-        setFormMode(settings.weighing_mode_default);
         setIncompleteRefresh((n) => n + 1);
       });
     } catch (err: unknown) {
@@ -854,11 +858,22 @@ export function WeighingForm({ onSaved, completionTicketId = null, onCompletionH
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className={labelClass}>Номер автомобиля *</label>
-              <input list="vehicles-list" value={vehicleNumber} onChange={(e) => handleVehicleNumberChange(e.target.value)} placeholder="А123ВС56" className={inputClass} />
+              <input
+                list="vehicles-list"
+                value={vehicleNumber}
+                onChange={(e) => handleVehicleNumberChange(e.target.value)}
+                placeholder="А123ВС56"
+                aria-invalid={vehiclePlateError ? true : undefined}
+                className={`${inputClass} ${vehiclePlateError ? 'border-red-400 focus:border-red-500 focus:ring-red-500/20' : ''}`}
+              />
               <datalist id="vehicles-list">
                 {vehicles.entries.map((v) => <option key={v.id} value={v.vehicle_number} />)}
               </datalist>
-              <p className="mt-1 text-xs text-slate-500">Введите номер вместе с кодом региона, например А123ВС56</p>
+              {vehiclePlateError ? (
+                <p className="mt-1 text-xs text-red-600">{vehiclePlateError}</p>
+              ) : (
+                <p className="mt-1 text-xs text-slate-500">Введите номер вместе с кодом региона, например А123ВС56</p>
+              )}
             </div>
             <div>
               <label className={labelClass}>Марка автомобиля</label>

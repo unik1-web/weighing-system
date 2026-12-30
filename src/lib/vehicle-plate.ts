@@ -21,6 +21,9 @@ const LATIN_TO_CYRILLIC: Record<string, string> = {
 export const VEHICLE_REGION_REQUIRED_MESSAGE =
   'Укажите код региона в номере автомобиля (например, А123ВС56)';
 
+export const VEHICLE_PLATE_INVALID_MESSAGE =
+  'Некорректный номер автомобиля. Формат: А123ВС56';
+
 function compactPlate(number: string): string {
   const upper = number
     .trim()
@@ -58,12 +61,24 @@ export function hasVehicleRegion(number: string): boolean {
   return compact.length > 0 && hasRegionSuffix(compact);
 }
 
-/** Проверка номера для сохранения взвешивания: регион должен быть введён вместе с номером. */
+/** Проверка номера для сохранения взвешивания: формат и код региона. */
 export function validateVehiclePlate(number: string): string | null {
   const compact = compactPlate(number);
   if (!compact) return 'Укажите номер автомобиля';
-  if (!hasRegionSuffix(compact)) return VEHICLE_REGION_REQUIRED_MESSAGE;
-  return null;
+
+  const body = `[${PLATE_LETTERS}]\\d{3}[${PLATE_LETTERS}]{2}`;
+  const fullMatch = compact.match(new RegExp(`^${body}(\\d{2,3})$`, 'u'));
+  if (fullMatch) {
+    const region = fullMatch[1];
+    if (region === '00' || region === '000') return VEHICLE_PLATE_INVALID_MESSAGE;
+    return null;
+  }
+
+  if (new RegExp(`^${body}$`, 'u').test(compact)) {
+    return VEHICLE_REGION_REQUIRED_MESSAGE;
+  }
+
+  return VEHICLE_PLATE_INVALID_MESSAGE;
 }
 
 export function normalizeVehicleKey(number: string): string {
