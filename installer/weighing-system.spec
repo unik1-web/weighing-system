@@ -10,10 +10,18 @@ server_dir = os.path.join(project_root, 'server')
 frontend_dist = os.path.join(project_root, 'dist')
 runtime_hook = os.path.join(SPECPATH, 'pyi_rth_pypxlib.py')
 
-if not os.path.isdir(frontend_dist):
+if not os.path.isdir(frontend_dist) or not os.path.isfile(os.path.join(frontend_dist, 'index.html')):
     raise SystemExit(
         'Frontend is not built. Run "npm run build" before creating the installer.'
     )
+
+# Package only frontend assets: dist/ also holds PyInstaller output folders
+# (e.g. dist/WeighingSystem from a previous x64 build), which must not be nested
+# into another build's _internal/dist.
+frontend_datas = [(os.path.join(frontend_dist, 'index.html'), 'dist')]
+frontend_assets = os.path.join(frontend_dist, 'assets')
+if os.path.isdir(frontend_assets):
+    frontend_datas.append((frontend_assets, 'dist/assets'))
 
 binaries = []
 pypxlib_available = False
@@ -80,7 +88,7 @@ a = Analysis(
     [os.path.join(server_dir, 'launcher.py')],
     pathex=[server_dir],
     binaries=binaries,
-    datas=[(frontend_dist, 'dist')],
+    datas=frontend_datas,
     hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
