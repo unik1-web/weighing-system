@@ -320,16 +320,26 @@ def cameras_snapshot():
         )
         # Return the snapshot as a data URL as well, so the preview does not
         # depend on a second /api/cameras/photo request (blocked by extensions,
-        # caches or DOM modifiers in some browsers).
+        # caches or DOM modifiers in some browsers). Also report actual image
+        # dimensions and byte size so the UI can warn about low-res snapshots.
         image_data_url = None
+        image_width = None
+        image_height = None
+        image_bytes = None
         try:
             if relative_path:
                 absolute = cameras_mod.resolve_safe_photo_path(relative_path)
-                if os.path.isfile(absolute) and 0 < os.path.getsize(absolute) <= 5 * 1024 * 1024:
+                if os.path.isfile(absolute):
                     with open(absolute, 'rb') as fh:
+                        raw_image = fh.read()
+                    image_bytes = len(raw_image)
+                    dimensions = cameras_mod.jpeg_dimensions(raw_image)
+                    if dimensions:
+                        image_width, image_height = dimensions
+                    if 0 < image_bytes <= 5 * 1024 * 1024:
                         image_data_url = (
                             'data:image/jpeg;base64,'
-                            + base64.b64encode(fh.read()).decode('ascii')
+                            + base64.b64encode(raw_image).decode('ascii')
                         )
         except Exception:
             image_data_url = None
@@ -338,6 +348,9 @@ def cameras_snapshot():
                 'success': True,
                 'relative_path': relative_path,
                 'image_data_url': image_data_url,
+                'image_width': image_width,
+                'image_height': image_height,
+                'image_bytes': image_bytes,
             }
         )
     except ValueError as exc:
@@ -345,6 +358,27 @@ def cameras_snapshot():
     except Exception as exc:
         logger.exception('cameras snapshot failed')
         return error_response(f'Ошибка снимка: {exc}')
+
+
+@app.post('/api/cameras/snapshot/probe')
+def cameras_snapshot_probe():
+    body = request.get_json(silent=True) or {}
+    urls = body.get('urls')
+    capture_url = str(body.get('capture_url') or '').strip()
+    try:
+        import cameras as cameras_mod
+
+        if isinstance(urls, list) and urls:
+            candidates = [str(item) for item in urls]
+        elif capture_url:
+            candidates = [capture_url]
+        else:
+            return error_response('Укажите список URL для проверки')
+        results = cameras_mod.probe_snapshot_urls(candidates)
+        return jsonify({'success': True, 'results': results})
+    except Exception as exc:
+        logger.exception('cameras snapshot probe failed')
+        return error_response(f'Ошибка проверки вариантов снимка: {exc}')
 
 
 @app.post('/api/cameras/discover')

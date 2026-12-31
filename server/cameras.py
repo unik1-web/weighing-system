@@ -9,6 +9,7 @@ import io
 import ipaddress
 import logging
 import os
+import re
 import socket
 import threading
 import time
@@ -17,9 +18,10 @@ import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 from typing import Any, Optional
-from urllib.parse import quote, urlsplit, urlunsplit
+from urllib.parse import quote, unquote, urlsplit, urlunsplit
 
 import requests
+from requests.auth import HTTPDigestAuth
 
 from config_ini import CONFIG_SECTION, read_ini_section
 from sqlite_store import (
@@ -200,11 +202,13 @@ def _stamp() -> str:
 
 
 def _detect_kind(url: str, kind: str | None) -> str:
-    if kind and kind != 'auto':
-        return kind
     lowered = (url or '').strip().lower()
     if lowered.startswith('rtsp://'):
         return 'rtsp'
+    if lowered.startswith(('http://', 'https://')):
+        return 'http_snapshot'
+    if kind and kind != 'auto':
+        return kind
     return 'http_snapshot'
 
 
@@ -250,8 +254,128 @@ def _looks_like_jpeg(data: bytes) -> bool:
     return len(data) >= 2 and data[:2] == b'\xff\xd8'
 
 
+def jpeg_dimensions(data: bytes) -> tuple[int, int] | None:
+    """Parse JPEG SOF marker and return (width, height), or None if not found."""
+    if not _looks_like_jpeg(data):
+        return None
+    sof_markers = {
+        0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7,
+        0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF,
+    }
+    i = 2
+    size = len(data)
+    while i < size - 1:
+        if data[i] != 0xFF:
+            i += 1
+            continue
+        while i < size and data[i] == 0xFF:
+            i += 1
+        if i >= size:
+            break
+        marker = data[i]
+        i += 1
+        if marker in (0xD8, 0xD9, 0x01) or 0xD0 <= marker <= 0xD7:
+            continue
+        if i + 2 > size:
+            break
+        length = int.from_bytes(data[i:i + 2], 'big')
+        if length < 2 or i + length > size:
+            break
+        if marker in sof_markers:
+            if length < 7:
+                return None
+            height = int.from_bytes(data[i + 3:i + 5], 'big')
+            width = int.from_bytes(data[i + 5:i + 7], 'big')
+            if width > 0 and height > 0:
+                return width, height
+            return None
+        i += length
+    return None
+
+
+def _strip_url_credentials(url: str) -> tuple[str, Optional[str], Optional[str]]:
+    """Return URL without userinfo plus decoded username/password."""
+    parts = urlsplit(url)
+    if not parts.username:
+        return url, None, None
+    host = parts.hostname or ''
+    if ':' in host and not host.startswith('['):
+        host = f'[{host}]'
+    netloc = host + (f':{parts.port}' if parts.port else '')
+    clean = urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+    return clean, unquote(parts.username), unquote(parts.password or '')
+
+
+def _http_get(url: str, timeout: Any):
+    """GET with Basic auth from URL userinfo and Digest auth fallback on 401."""
+    response = requests.get(url, timeout=timeout, stream=True)
+    if getattr(response, 'status_code', None) == 401:
+        clean_url, username, password = _strip_url_credentials(url)
+        if username is not None:
+            close = getattr(response, 'close', None)
+            if callable(close):
+                try:
+                    close()
+                except Exception:
+                    pass
+            response = requests.get(
+                clean_url,
+                timeout=timeout,
+                stream=True,
+                auth=HTTPDigestAuth(username, password or ''),
+            )
+    return response
+
+
+def _text_preview(data: bytes, limit: int = 160) -> str:
+    """Decode an HTML/text response body into a short single-line snippet."""
+    text = data.decode('utf-8', 'replace')
+    text = re.sub(r'<(script|style)\b.*?</\1>', ' ', text, flags=re.IGNORECASE | re.DOTALL)
+    text = re.sub(r'<[^>]+>', ' ', text)
+    text = html.unescape(text)
+    text = re.sub(r'\s+', ' ', text).strip()
+    if len(text) > limit:
+        text = text[:limit].rstrip() + '…'
+    return text
+
+
+def _is_html_response(data: bytes, content_type: str) -> bool:
+    return (
+        'html' in content_type
+        or 'xml' in content_type
+        or data.lstrip().startswith(b'<')
+    )
+
+
+def _describe_non_jpeg(data: bytes, content_type: str) -> str:
+    if data.startswith(b'\x89PNG\r\n\x1a\n'):
+        return f'PNG, не JPEG ({len(data)} байт)'
+    if data.startswith(b'BM'):
+        return f'BMP, не JPEG ({len(data)} байт)'
+    if data.startswith((b'GIF87a', b'GIF89a')):
+        return f'GIF, не JPEG ({len(data)} байт)'
+    hint = content_type or 'неизвестный тип'
+    if _is_html_response(data, content_type):
+        preview = _text_preview(data)
+        if preview:
+            return f'HTML вместо JPEG ({hint}, {len(data)} байт): «{preview}»'
+        return f'HTML вместо JPEG ({hint}, {len(data)} байт)'
+    head = ' '.join(f'{b:02X}' for b in data[:8])
+    return f'Не JPEG ({hint}, {len(data)} байт, начало: {head})'
+
+
+def _url_host_port(url: str) -> tuple[str, int]:
+    parts = urlsplit(url)
+    host = parts.hostname or ''
+    try:
+        port = parts.port or (443 if parts.scheme == 'https' else 80)
+    except ValueError:
+        port = 80
+    return host, port
+
+
 def grab_frame_http(url: str) -> bytes:
-    response = requests.get(url, timeout=(CONNECT_TIMEOUT, READ_TIMEOUT), stream=True)
+    response = _http_get(url, timeout=(CONNECT_TIMEOUT, READ_TIMEOUT))
     response.raise_for_status()
     content_type = (response.headers.get('Content-Type') or '').lower()
     data = response.content
@@ -259,17 +383,114 @@ def grab_frame_http(url: str) -> bytes:
         raise RuntimeError('Пустой ответ HTTP snapshot')
     if not _looks_like_jpeg(data):
         hint = content_type or 'неизвестный тип'
-        if 'html' in hint or data.lstrip().startswith(b'<'):
+        if _is_html_response(data, content_type):
+            preview = _text_preview(data)
+            detail = f': «{preview}»' if preview else ''
             raise RuntimeError(
-                f'Камера вернула не изображение ({hint}). Проверьте URL snapshot для модели камеры.'
+                f'Камера вернула не изображение ({hint}, {len(data)} байт{detail}). Проверьте URL snapshot для модели камеры.'
             )
+        head = ' '.join(f'{b:02X}' for b in data[:8])
         raise RuntimeError(
-            f'Ответ не похож на JPEG ({hint}, {len(data)} байт). Проверьте URL snapshot.'
+            f'Ответ не похож на JPEG ({hint}, {len(data)} байт, начало: {head}). Проверьте URL snapshot.'
         )
     if 'jpeg' in content_type or 'jpg' in content_type or data[:2] == b'\xff\xd8':
         return _encode_jpeg(data)
     # Some cameras return multipart or other; try encode anyway
     return _encode_jpeg(data)
+
+
+def _probe_snapshot_details(url: str, read_timeout: float = 2.0) -> dict[str, Any]:
+    result: dict[str, Any] = {
+        'url': url,
+        'ok': False,
+        'status': None,
+        'content_type': None,
+        'bytes': 0,
+        'width': None,
+        'height': None,
+        'format': None,
+        'error': None,
+        'placeholder': False,
+        'final_url': None,
+    }
+    try:
+        response = _http_get(url, timeout=(min(1.5, read_timeout), read_timeout))
+        status = getattr(response, 'status_code', None)
+        result['status'] = status
+        final_url = getattr(response, 'url', None)
+        if final_url and str(final_url) != url:
+            result['final_url'] = str(final_url)
+        headers = getattr(response, 'headers', None) or {}
+        content_type = str(headers.get('Content-Type') or '')
+        result['content_type'] = content_type or None
+        if status is not None and status >= 400:
+            result['error'] = f'HTTP {status}'
+            return result
+        data = response.content or b''
+        result['bytes'] = len(data)
+        if not data:
+            result['error'] = 'Пустой ответ'
+            return result
+        if _looks_like_jpeg(data):
+            result['ok'] = True
+            result['format'] = 'jpeg'
+            dims = jpeg_dimensions(data)
+            if dims:
+                result['width'], result['height'] = dims
+                if dims[0] < 64 or dims[1] < 64:
+                    result['placeholder'] = True
+            return result
+        result['format'] = 'other'
+        result['error'] = _describe_non_jpeg(data, content_type.lower())
+        return result
+    except requests.exceptions.ConnectTimeout as exc:
+        target_url, result = _probe_target_url(url, exc, result)
+        host, port = _url_host_port(target_url)
+        result['error'] = f'Нет связи: таймаут подключения к {host}:{port}'
+        return result
+    except requests.exceptions.ReadTimeout as exc:
+        target_url, result = _probe_target_url(url, exc, result)
+        host, port = _url_host_port(target_url)
+        result['error'] = f'Таймаут ответа от {host}:{port}'
+        return result
+    except requests.exceptions.ConnectionError as exc:
+        target_url, result = _probe_target_url(url, exc, result)
+        host, port = _url_host_port(target_url)
+        result['error'] = f'Нет соединения с {host}:{port}'
+        return result
+    except Exception as exc:
+        result['error'] = str(exc)
+        return result
+
+
+def _probe_target_url(
+    url: str, exc: Exception, result: dict[str, Any]
+) -> tuple[str, dict[str, Any]]:
+    """Resolve the URL actually requested (after redirects) from a requests error."""
+    request_url = getattr(getattr(exc, 'request', None), 'url', None)
+    target_url = str(request_url or url)
+    if target_url != url:
+        result['final_url'] = target_url
+    return target_url, result
+
+
+def probe_snapshot_urls(urls: list[Any], read_timeout: float = 2.0) -> list[dict[str, Any]]:
+    """Probe candidate snapshot URLs in parallel and describe each response."""
+    candidates: list[str] = []
+    for raw in urls or []:
+        candidate = str(raw or '').strip()
+        if not candidate or candidate in candidates:
+            continue
+        parts = urlsplit(candidate)
+        if parts.scheme not in ('http', 'https') or not parts.hostname:
+            continue
+        candidates.append(candidate)
+    candidates = candidates[:80]
+    if not candidates:
+        return []
+    workers = min(8, len(candidates))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        return list(pool.map(lambda item: _probe_snapshot_details(item, read_timeout), candidates))
 
 
 def grab_frame_rtsp(url: str) -> bytes:
@@ -859,12 +1080,18 @@ SNAPSHOT_PATHS = (
     '/snapshot.jpg',
     '/cgi-bin/snapshot.cgi',
     '/ISAPI/Streaming/channels/101/picture',
+    '/ISAPI/Streaming/channels/102/picture',
+    '/Streaming/Channels/101/picture',
     '/axis-cgi/jpg/image.cgi',
     '/onvif-http/snapshot?Profile_1',
     '/snap.jpg',
+    '/snapshot.cgi',
     '/image/jpeg.cgi',
     '/liveimg.jpg',
     '/tmpfs/1.jpg',
+    '/tmpfs/auto.jpg',
+    '/cgi-bin/hi3510/snap.cgi?&-chn=1&-getstream',
+    '/webcapture.jpg?command=snap&channel=1',
 )
 
 

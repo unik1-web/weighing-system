@@ -1617,6 +1617,12 @@ export function SettingsView({ onSaved }: Props) {
                       /* draft may exceed max only on add; ignore here */
                     }
                   }}
+                  onApplyUrl={(capture_url) => {
+                    setCameras((prev) =>
+                      prev.map((c) => (c.id === cam.id ? { ...c, capture_url } : c)),
+                    );
+                    setSaved(false);
+                  }}
                 />
 
                 <div className="flex flex-wrap gap-2">

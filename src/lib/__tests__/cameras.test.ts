@@ -7,12 +7,17 @@ import {
 } from '../storage';
 import {
   CAMERA_ROLE_LABELS,
+  buildSnapshotUrlVariants,
   collectTicketPhotoItems,
   createCameraDraft,
   enforceMaxCameras,
+  formatSnapshotBytes,
   isDiscoveredCameraConfigured,
+  isLowResolutionSnapshot,
   photoUrl,
+  probeSnapshotUrls,
   shouldShowCameraSettings,
+  takeSnapshotPreview,
   triggerCaptureAfterSave,
   upsertCamera,
 } from '../cameras';
@@ -371,5 +376,116 @@ describe('isDiscoveredCameraConfigured', () => {
         [{ capture_url: '' }],
       ),
     ).toBe(false);
+  });
+});
+
+describe('snapshot diagnostics helpers', () => {
+  it('formats snapshot byte size', () => {
+    expect(formatSnapshotBytes(null)).toBe('');
+    expect(formatSnapshotBytes(0)).toBe('');
+    expect(formatSnapshotBytes(512)).toBe('512 Б');
+    expect(formatSnapshotBytes(1536)).toBe('2 КБ');
+    expect(formatSnapshotBytes(2 * 1024 * 1024)).toBe('2.0 МБ');
+  });
+
+  it('detects low resolution snapshots', () => {
+    expect(isLowResolutionSnapshot(320, 240)).toBe(true);
+    expect(isLowResolutionSnapshot(640, 480)).toBe(false);
+    expect(isLowResolutionSnapshot(1920, 1080)).toBe(false);
+    expect(isLowResolutionSnapshot(null, 480)).toBe(false);
+    expect(isLowResolutionSnapshot(640, 0)).toBe(false);
+  });
+
+  it('builds snapshot URL variants keeping credentials, host and port', () => {
+    const variants = buildSnapshotUrlVariants('http://admin:admin@192.168.1.3/snap.jpg');
+    expect(variants).toContain('http://admin:admin@192.168.1.3/snapshot.jpg');
+    expect(variants).toContain(
+      'http://admin:admin@192.168.1.3/ISAPI/Streaming/channels/101/picture',
+    );
+    expect(variants).toContain('http://admin:admin@192.168.1.3/cgi-bin/snapshot.cgi');
+    expect(variants).toContain('http://admin:admin@192.168.1.3/cgi-bin/snapshot.cgi?channel=1');
+    expect(variants).toContain(
+      'http://admin:admin@192.168.1.3/ISAPI/Streaming/channels/102/picture',
+    );
+    expect(variants).toContain('http://admin:admin@192.168.1.3/tmpfs/auto.jpg');
+    expect(variants).toContain(
+      'http://admin:admin@192.168.1.3/cgi-bin/hi3510/snap.cgi?&-chn=1&-getstream',
+    );
+    expect(variants).toContain(
+      'http://admin:admin@192.168.1.3/webcapture.jpg?command=snap&channel=1',
+    );
+    expect(variants).toContain(
+      'http://admin:admin@192.168.1.3/cgi-bin/CGIProxy.fcgi?cmd=snapPicture2&usr=admin&pwd=admin',
+    );
+    expect(variants).toContain(
+      'http://admin:admin@192.168.1.3/cgi-bin/api.cgi?cmd=Snap&channel=0&rs=1&user=admin&password=admin',
+    );
+    expect(variants.every((url) => url.startsWith('http://admin:admin@192.168.1.3/'))).toBe(true);
+    expect(new Set(variants).size).toBe(variants.length);
+
+    const withPort = buildSnapshotUrlVariants('http://admin:pass@10.0.0.5:8080/snapshot.jpg');
+    expect(withPort).toContain('http://admin:pass@10.0.0.5:8080/snap.jpg');
+
+    const noCreds = buildSnapshotUrlVariants('http://192.168.1.3/snap.jpg');
+    expect(noCreds.length).toBeGreaterThan(0);
+    expect(noCreds.every((url) => url.startsWith('http://192.168.1.3/'))).toBe(true);
+    expect(noCreds.some((url) => url.includes('{user}') || url.includes('{password}'))).toBe(false);
+    expect(noCreds.some((url) => url.includes('snapPicture2'))).toBe(false);
+  });
+
+  it('returns no URL variants for empty or non-http URLs', () => {
+    expect(buildSnapshotUrlVariants('')).toEqual([]);
+    expect(buildSnapshotUrlVariants('rtsp://192.168.1.10:554/stream')).toEqual([]);
+  });
+
+  it('maps snapshot response dimensions and bytes', async () => {
+    apiPostMock.mockReset();
+    apiPostMock.mockResolvedValueOnce({
+      success: true,
+      relative_path: 'Photo/tmp/a.jpg',
+      image_data_url: 'data:image/jpeg;base64,AAAA',
+      image_width: 320,
+      image_height: 240,
+      image_bytes: 1234,
+    });
+    const result = await takeSnapshotPreview({
+      captureUrl: 'http://admin:admin@192.168.1.3/snap.jpg',
+    });
+    expect(result).toEqual({
+      path: 'Photo/tmp/a.jpg',
+      dataUrl: 'data:image/jpeg;base64,AAAA',
+      width: 320,
+      height: 240,
+      bytes: 1234,
+    });
+    expect(apiPostMock).toHaveBeenCalledWith('/api/cameras/snapshot', {
+      capture_url: 'http://admin:admin@192.168.1.3/snap.jpg',
+    });
+  });
+
+  it('probes snapshot URL variants through backend', async () => {
+    apiPostMock.mockReset();
+    apiPostMock.mockResolvedValueOnce({
+      success: true,
+      results: [
+        {
+          url: 'http://192.168.1.3/snap.jpg',
+          ok: true,
+          status: 200,
+          content_type: 'image/jpeg',
+          bytes: 100,
+          width: 640,
+          height: 480,
+          format: 'jpeg',
+          error: null,
+        },
+      ],
+    });
+    const results = await probeSnapshotUrls(['http://192.168.1.3/snap.jpg']);
+    expect(apiPostMock).toHaveBeenCalledWith('/api/cameras/snapshot/probe', {
+      urls: ['http://192.168.1.3/snap.jpg'],
+    });
+    expect(results).toHaveLength(1);
+    expect(results[0].ok).toBe(true);
   });
 });

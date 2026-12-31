@@ -379,6 +379,116 @@ export type SnapshotOptions =
 export interface SnapshotPreviewResult {
   path: string | null;
   dataUrl: string | null;
+  width: number | null;
+  height: number | null;
+  bytes: number | null;
+}
+
+/** Candidate snapshot paths for the most common IP camera families. */
+export const SNAPSHOT_URL_PATHS = [
+  // Универсальные / Xiongmai (XM): /snap.jpg и его query-варианты
+  '/snapshot.jpg',
+  '/snap.jpg',
+  '/snap.jpg?channel=0&stream=0',
+  '/snap.jpg?stream=1',
+  '/snapshot.cgi',
+  '/snapshot.jpeg',
+  '/snap.jpeg',
+  '/cgi-bin/snap.cgi',
+  // Dahua / Amcrest / Intelbras
+  '/cgi-bin/snapshot.cgi',
+  '/cgi-bin/snapshot.cgi?channel=1',
+  '/cgi-bin/snapshot.cgi?channel=1&subtype=1',
+  // Hikvision / ISAPI
+  '/ISAPI/Streaming/channels/101/picture',
+  '/ISAPI/Streaming/channels/102/picture',
+  '/ISAPI/Streaming/Channels/101/picture',
+  '/Streaming/Channels/101/picture',
+  // Axis
+  '/axis-cgi/jpg/image.cgi',
+  // ONVIF
+  '/onvif-http/snapshot?Profile_1',
+  '/onvif/snapshot',
+  '/onvif/snapshot.jpg',
+  // D-Link / универсальные
+  '/image/jpeg.cgi',
+  '/image.jpg',
+  '/current.jpg',
+  '/liveimg.jpg',
+  '/live.jpg',
+  '/video.jpg',
+  '/img/snapshot.jpg',
+  '/capture.jpg',
+  // Xiongmai Hi3510 / XM web capture
+  '/tmpfs/1.jpg',
+  '/tmpfs/auto.jpg',
+  '/tmpfs/snap.jpg',
+  '/cgi-bin/hi3510/snap.cgi?&-chn=1&-getstream',
+  '/webcapture.jpg?command=snap&channel=1',
+  // Vivotek / TRENDnet / Xiaomi и др.
+  '/cgi-bin/viewer/video.jpg',
+  '/cgi-bin/video.jpg',
+  '/cgi-bin/currentpic.cgi',
+  // Sony / Panasonic
+  '/oneshotimage1',
+  '/SnapshotJPEG?Resolution=640x480&Quality=Clarity',
+] as const;
+
+/** Path templates where the camera expects credentials as query parameters. */
+export const SNAPSHOT_CREDENTIAL_PATH_TEMPLATES = [
+  '/cgi-bin/CGIProxy.fcgi?cmd=snapPicture2&usr={user}&pwd={password}',
+  '/snapshot.cgi?user={user}&pwd={password}',
+  '/cgi-bin/snapshot.cgi?user={user}&pwd={password}',
+  '/cgi-bin/api.cgi?cmd=Snap&channel=0&rs=1&user={user}&password={password}',
+] as const;
+
+export const LOW_RESOLUTION_MIN_WIDTH = 640;
+export const LOW_RESOLUTION_MIN_HEIGHT = 480;
+
+/**
+ * Build candidate snapshot URLs from the current camera URL, keeping
+ * scheme, credentials, host and port, and substituting snapshot paths.
+ */
+export function buildSnapshotUrlVariants(currentUrl: string): string[] {
+  const raw = currentUrl.trim();
+  if (!raw) return [];
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return [];
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return [];
+  const auth = parsed.username
+    ? `${parsed.username}${parsed.password ? `:${parsed.password}` : ''}@`
+    : '';
+  const base = `${parsed.protocol}//${auth}${parsed.host}`;
+  const paths: string[] = [...SNAPSHOT_URL_PATHS];
+  if (parsed.username) {
+    for (const template of SNAPSHOT_CREDENTIAL_PATH_TEMPLATES) {
+      paths.push(
+        template
+          .replace('{user}', parsed.username)
+          .replace('{password}', parsed.password || ''),
+      );
+    }
+  }
+  return Array.from(new Set(paths.map((path) => `${base}${path}`)));
+}
+
+export function formatSnapshotBytes(bytes: number | null | undefined): string {
+  if (bytes == null || !Number.isFinite(bytes) || bytes <= 0) return '';
+  if (bytes < 1024) return `${Math.round(bytes)} Б`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} КБ`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`;
+}
+
+export function isLowResolutionSnapshot(
+  width: number | null | undefined,
+  height: number | null | undefined,
+): boolean {
+  if (!width || !height || width <= 0 || height <= 0) return false;
+  return width < LOW_RESOLUTION_MIN_WIDTH || height < LOW_RESOLUTION_MIN_HEIGHT;
 }
 
 function buildSnapshotBody(cameraIdOrOpts: SnapshotOptions): Record<string, string> {
@@ -405,10 +515,16 @@ export async function takeSnapshotPreview(
       success: boolean;
       relative_path?: string;
       image_data_url?: string | null;
+      image_width?: number | null;
+      image_height?: number | null;
+      image_bytes?: number | null;
     }>('/api/cameras/snapshot', body);
     return {
       path: result.relative_path ?? null,
       dataUrl: result.image_data_url ?? null,
+      width: typeof result.image_width === 'number' ? result.image_width : null,
+      height: typeof result.image_height === 'number' ? result.image_height : null,
+      bytes: typeof result.image_bytes === 'number' ? result.image_bytes : null,
     };
   } catch (err) {
     logger.warn('cameras', 'snapshot failed', err);
@@ -419,6 +535,28 @@ export async function takeSnapshotPreview(
 export async function takeSnapshot(cameraIdOrOpts: SnapshotOptions): Promise<string | null> {
   const result = await takeSnapshotPreview(cameraIdOrOpts);
   return result.path;
+}
+
+export interface SnapshotProbeResult {
+  url: string;
+  ok: boolean;
+  status: number | null;
+  content_type: string | null;
+  bytes: number;
+  width: number | null;
+  height: number | null;
+  format: string | null;
+  error: string | null;
+  placeholder?: boolean;
+  final_url?: string | null;
+}
+
+export async function probeSnapshotUrls(urls: string[]): Promise<SnapshotProbeResult[]> {
+  const result = await apiPost<{ success: boolean; results?: SnapshotProbeResult[] }>(
+    '/api/cameras/snapshot/probe',
+    { urls },
+  );
+  return Array.isArray(result.results) ? result.results : [];
 }
 
 export interface DiscoveredCamera {
