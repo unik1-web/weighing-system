@@ -1021,6 +1021,8 @@ export const ScalesStorage = {
           typeof conn.lineTerminator === 'string'
             ? conn.lineTerminator
             : defaults.lineTerminator,
+        protocol:
+          conn.protocol === 'ascii' || conn.protocol === 'metrabus' ? conn.protocol : undefined,
         parseRegex: conn.parseRegex,
         parseStableGroup: conn.parseStableGroup,
         parseUnitGroup: conn.parseUnitGroup,

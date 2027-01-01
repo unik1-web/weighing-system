@@ -29,6 +29,8 @@ export interface ScaleConnectionProfile {
   dataBits: 7 | 8;
   stopBits: 1 | 2;
   lineTerminator: string;
+  /** Протокол Микросим: 'metrabus' — активный опрос 2E 7F (Pu.6 = 6), 'ascii' — пассивный поток (Pu.6 = 1..4). */
+  protocol?: 'metrabus' | 'ascii';
   parseRegex?: string;
   parseStableGroup?: string;
   parseUnitGroup?: string;

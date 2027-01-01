@@ -1139,23 +1139,52 @@ export function SettingsView({ onSaved }: Props) {
                   </>
                 )}
                 {(primaryScale.connection?.transport ?? 'serial') === 'serial' && (
-                  <div className="sm:col-span-2">
-                    <label className={labelClass}>COM-порт (сервер / exe)</label>
-                    <SerialPortSelect
-                      value={primaryScale.connection?.serialPath ?? ''}
-                      onChange={(serialPath) => {
-                        setPrimaryScale((prev) =>
-                          prev ? patchScaleConnection(prev, { serialPath }) : prev,
-                        );
-                        setSaved(false);
-                      }}
-                      inputClassName={inputClass}
-                    />
-                    <p className="mt-1 text-xs text-gray-500">
-                      Выберите порт из списка или введите вручную (например COM3). Закройте другие
-                      программы на этом порту перед подключением.
-                    </p>
-                  </div>
+                  <>
+                    <div className="sm:col-span-2">
+                      <label className={labelClass}>COM-порт (сервер / exe)</label>
+                      <SerialPortSelect
+                        value={primaryScale.connection?.serialPath ?? ''}
+                        onChange={(serialPath) => {
+                          setPrimaryScale((prev) =>
+                            prev ? patchScaleConnection(prev, { serialPath }) : prev,
+                          );
+                          setSaved(false);
+                        }}
+                        inputClassName={inputClass}
+                      />
+                      <p className="mt-1 text-xs text-gray-500">
+                        Выберите порт из списка или введите вручную (например COM3). Закройте другие
+                        программы на этом порту перед подключением.
+                      </p>
+                    </div>
+                    {primaryScale.adapter_id === 'microsim-m0601' && (
+                      <div className="sm:col-span-2">
+                        <label className={labelClass}>Протокол Микросим</label>
+                        <select
+                          value={primaryScale.connection?.protocol ?? 'metrabus'}
+                          onChange={(e) => {
+                            const protocol = e.target.value === 'ascii' ? 'ascii' : 'metrabus';
+                            setPrimaryScale((prev) =>
+                              prev ? patchScaleConnection(prev, { protocol }) : prev,
+                            );
+                            setSaved(false);
+                          }}
+                          className={inputClass}
+                        >
+                          <option value="metrabus">
+                            Metrabus — активный опрос 2E 7F (Pu.6 = 6, как в ASNet)
+                          </option>
+                          <option value="ascii">
+                            ASCII-поток копии индикатора (Pu.6 = 1..4)
+                          </option>
+                        </select>
+                        <p className="mt-1 text-xs text-gray-500">
+                          Metrabus: программа сама опрашивает прибор (запрос 2E 7F) и берёт вес из копии
+                          индикатора; в приборе задайте Pu.6 = 6. Для ASCII-потока — Pu.6 = 1..4.
+                        </p>
+                      </div>
+                    )}
+                  </>
                 )}
                 {(primaryScale.connection?.transport ?? 'serial') === 'ole' && (
                   <>

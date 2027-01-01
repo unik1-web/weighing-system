@@ -14,7 +14,7 @@ from typing import Any, Optional
 import serial
 from serial import SerialException
 
-logger = logging.getLogger('weighing-system')
+logger = logging.getLogger('weighing-system-api')
 
 BUILTIN_ADAPTER_IDS = frozenset(
     {'microsim-m0601', 'newton', 'cas', 'midl-mi-vda', 'custom'}
@@ -27,6 +27,7 @@ DEFAULT_FRAMING = {
         'dataBits': 8,
         'stopBits': 1,
         'lineTerminator': '\r',
+        'protocol': 'metrabus',
     },
     'newton': {
         'baudRate': 9600,
@@ -499,6 +500,192 @@ def parse_frame(adapter_id: str, line: str, connection: dict[str, Any]) -> Optio
     return parse_universal_frame(line)
 
 
+# ---------------------------------------------------------------------------
+# Микросим М0601, сетевой протокол Metrabus (Pu.6 = 6, CRC-XOR)
+# Формат кадров проверен по логу обмена DevNet.exe с COM3:
+#   FF | адреса/команда/данные | контрольная сумма | 03
+#   - DLE-экранирование: 0x10, 0x03, 0xFF кодируются как 0x10, байт ^ 0xFF;
+#   - КС — XOR всех неэкранированных байт от FF до байта перед суммой;
+#   - запрос данных: FF 21 20 2E 7F AF 03 (команда 2E, маска 7F);
+#   - ответ 2E 7F несёт 27 байт данных; байты 21..26 — шесть знакомест копии
+#     индикатора в 7-сегментном коде (активный низкий уровень, бит7 — точка).
+# ---------------------------------------------------------------------------
+
+METRABUS_POLL_REQUEST = bytes.fromhex('ff 21 20 2e 7f af 03')
+METRABUS_DATA_CMD = b'\x2e\x7f'
+METRABUS_DISPLAY_OFFSET = 21
+METRABUS_DISPLAY_CELLS = 6
+METRABUS_POLL_INTERVAL = 0.3
+
+SEG7_CHARS = {
+    0x00: ' ',
+    0x06: '1',
+    0x07: '7',
+    0x31: 'I',
+    0x38: 'L',
+    0x39: 'C',
+    0x3F: '0',
+    0x40: '-',
+    0x4F: '3',
+    0x50: 'r',
+    0x5B: '2',
+    0x5C: 'b',
+    0x66: '4',
+    0x6D: '5',
+    0x6F: '9',
+    0x71: 'F',
+    0x73: 'P',
+    0x77: 'A',
+    0x78: 't',
+    0x79: 'E',
+    0x7D: '6',
+    0x7F: '8',
+}
+
+
+def metrabus_escape(data: bytes) -> bytes:
+    """DLE-экранирование: 0x10, 0x03, 0xFF -> 0x10, байт ^ 0xFF."""
+    out = bytearray()
+    for b in data:
+        if b in (0x10, 0x03, 0xFF):
+            out.append(0x10)
+            out.append(b ^ 0xFF)
+        else:
+            out.append(b)
+    return bytes(out)
+
+
+def metrabus_unescape(data: bytes) -> Optional[bytes]:
+    """Снять DLE-экранирование: 0x10 XX -> XX ^ 0xFF."""
+    out = bytearray()
+    i = 0
+    while i < len(data):
+        b = data[i]
+        if b == 0x10:
+            if i + 1 >= len(data):
+                return None
+            out.append(data[i + 1] ^ 0xFF)
+            i += 2
+        else:
+            out.append(b)
+            i += 1
+    return bytes(out)
+
+
+def metrabus_checksum(body: bytes) -> int:
+    """XOR всех неэкранированных байт кадра от FF до байта перед суммой."""
+    value = 0
+    for b in body:
+        value ^= b
+    return value
+
+
+def metrabus_build_request(body: bytes = METRABUS_DATA_CMD) -> bytes:
+    """Собрать кадр запроса: FF 21 20 <body> <КС> 03 с экранированием."""
+    unescaped = bytes((0xFF, 0x21, 0x20)) + body
+    ck = metrabus_checksum(unescaped)
+    frame = unescaped + bytes((ck,))
+    return b'\xff' + metrabus_escape(frame[1:]) + b'\x03'
+
+
+def extract_metrabus_frames(buffer: bytearray) -> list[bytes]:
+    """Выделить из буфера завершённые кадры FF ... 03 (сырые, с экранированием)."""
+    frames: list[bytes] = []
+    while True:
+        start = buffer.find(0xFF)
+        if start < 0:
+            del buffer[:]
+            break
+        if start:
+            del buffer[:start]
+
+        i = 1
+        found_end = False
+        restart = False
+        while i < len(buffer):
+            b = buffer[i]
+            if b == 0x10:
+                if i + 1 >= len(buffer):
+                    break  # ждём второй байт экранированной пары
+                i += 2
+                continue
+            if b == 0x03:
+                frames.append(bytes(buffer[: i + 1]))
+                del buffer[: i + 1]
+                found_end = True
+                break
+            if b == 0xFF:
+                del buffer[:i]
+                restart = True
+                break
+            i += 1
+        if found_end or restart:
+            continue
+        break
+    return frames
+
+
+def parse_metrabus_frame(raw: bytes) -> Optional[dict[str, Any]]:
+    """Проверить и разобрать сырой кадр Metrabus (с FF по 03 включительно)."""
+    if len(raw) < 6 or raw[0] != 0xFF or raw[-1] != 0x03:
+        return None
+    inner = metrabus_unescape(raw[1:-1])
+    if inner is None or len(inner) < 4:
+        return None
+    ck = inner[-1]
+    body = bytes((0xFF,)) + inner[:-1]
+    if metrabus_checksum(body) != ck:
+        return None
+    return {
+        'dst': inner[0],
+        'src': inner[1],
+        'data': inner[2:-1],
+        'checksum': ck,
+        'raw': raw,
+    }
+
+
+def decode_seg7_cell(byte: int) -> str:
+    """Один знак копии индикатора: активный 0, бит7 — десятичная точка."""
+    inv = (~byte) & 0xFF
+    seg = inv & 0x7F
+    ch = SEG7_CHARS.get(seg, '?')
+    return ch + ('.' if inv & 0x80 else '')
+
+
+def decode_seg7_display(cells: bytes) -> str:
+    return ''.join(decode_seg7_cell(b) for b in cells)
+
+
+def parse_metrabus_2e7f_payload(payload: bytes) -> Optional[dict[str, Any]]:
+    """Вес из копии индикатора в ответе 2E 7F (нечисловой текст вроде tArA пропускается)."""
+    if len(payload) < METRABUS_DISPLAY_OFFSET + METRABUS_DISPLAY_CELLS:
+        return None
+    cells = payload[METRABUS_DISPLAY_OFFSET:METRABUS_DISPLAY_OFFSET + METRABUS_DISPLAY_CELLS]
+    display = decode_seg7_display(cells).strip()
+    if not re.fullmatch(r'[+-]?\d+(?:[.,]\d+)?', display):
+        return None
+    weight = float(display.replace(',', '.'))
+    return {
+        'weight': weight,
+        'unit': 'kg',
+        'stable': True,
+        'negative': weight < 0,
+        'raw': display,
+    }
+
+
+def parse_metrabus_reading(raw: bytes) -> Optional[dict[str, Any]]:
+    """Разобрать сырой кадр ответа Metrabus и вернуть показание веса."""
+    rec = parse_metrabus_frame(raw)
+    if rec is None:
+        return None
+    data = rec['data']
+    if len(data) < 2 or data[:2] != METRABUS_DATA_CMD:
+        return None
+    return parse_metrabus_2e7f_payload(data[2:])
+
+
 def _load_json_key(data: dict[str, Any], key: str) -> Any:
     raw = data.get(key)
     if raw is None:
@@ -946,11 +1133,75 @@ class ScaleBackendSession:
             self._connected = False
         logger.info('Scale TCP read loop ended')
 
+    def _uses_microsim_metrabus(self) -> bool:
+        """Для Микросим М0601 в serial по умолчанию активный опрос Metrabus (Pu.6 = 6)."""
+        if self._adapter_id != 'microsim-m0601':
+            return False
+        return str(self._connection.get('protocol') or 'metrabus').lower() != 'ascii'
+
+    def _handle_metrabus_frame(self, raw: bytes) -> None:
+        reading = parse_metrabus_reading(raw)
+        if reading is None:
+            return
+        with self._lock:
+            self._last_reading = reading
+            self._last_raw_line = reading['raw']
+            self._error = None
+
+    def _poll_loop_microsim_metrabus(self, ser: serial.Serial) -> None:
+        """Активный опрос Microsim: запрос 2E 7F каждые 0.3 с, разбор копии индикатора."""
+        try:
+            interval = float(self._connection.get('pollInterval') or METRABUS_POLL_INTERVAL)
+        except (TypeError, ValueError):
+            interval = METRABUS_POLL_INTERVAL
+        interval = max(0.05, interval)
+        request = metrabus_build_request()
+        try:
+            ser.timeout = 0.05
+        except (OSError, ValueError):
+            pass
+        raw_buf = bytearray()
+        next_poll = time.monotonic()
+        while not self._stop.is_set():
+            now = time.monotonic()
+            if now >= next_poll:
+                try:
+                    ser.write(request)
+                    ser.flush()
+                except SerialException as exc:
+                    with self._lock:
+                        self._error = f'Ошибка COM: {exc}'
+                        self._connected = False
+                    break
+                next_poll = now + interval
+            try:
+                chunk = ser.read(4096)
+            except SerialException as exc:
+                with self._lock:
+                    self._error = f'Ошибка COM: {exc}'
+                    self._connected = False
+                break
+            if not chunk:
+                continue
+            with self._lock:
+                self._bytes_received += len(chunk)
+            raw_buf.extend(chunk)
+            if len(raw_buf) > 65536:
+                del raw_buf[:-4096]
+            for frame in extract_metrabus_frames(raw_buf):
+                self._handle_metrabus_frame(frame)
+        with self._lock:
+            self._connected = False
+        logger.info('Scale serial Metrabus poll loop ended')
+
     def _read_loop_serial(self) -> None:
-        buffer = ''
         ser = self._serial
         if ser is None:
             return
+        if self._uses_microsim_metrabus():
+            self._poll_loop_microsim_metrabus(ser)
+            return
+        buffer = ''
         while not self._stop.is_set():
             try:
                 chunk = ser.read(4096)

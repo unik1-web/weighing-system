@@ -17,6 +17,7 @@ def _seed_scales(
     tcp_port=9001,
     serial_path='COM3',
     adapter_id='microsim-m0601',
+    protocol=None,
 ):
     site_id = 'site-1'
     scale_id = 'scale-primary'
@@ -28,6 +29,8 @@ def _seed_scales(
         'stopBits': 1,
         'lineTerminator': '\r\n',
     }
+    if protocol:
+        connection['protocol'] = protocol
     if transport == 'tcp':
         connection['host'] = host
         connection['tcpPort'] = tcp_port
@@ -176,7 +179,7 @@ def test_scales_serial_connect_reading_disconnect(api_client, monkeypatch):
 
     monkeypatch.setattr(scale_io.serial, 'Serial', _FakeSerial)
 
-    _seed_scales(api_client, transport='serial', serial_path='com 3')
+    _seed_scales(api_client, transport='serial', serial_path='com 3', protocol='ascii')
     connect = api_client.post('/api/scales/connect', json={})
     assert connect.status_code == 200, connect.get_json()
     body = connect.get_json()
@@ -197,6 +200,68 @@ def test_scales_serial_connect_reading_disconnect(api_client, monkeypatch):
 
     assert reading is not None
     assert reading['weight'] == pytest.approx(12345.6)
+
+    disc = api_client.post('/api/scales/disconnect', json={})
+    assert disc.status_code == 200
+    assert disc.get_json()['connected'] is False
+
+
+def test_scales_serial_microsim_metrabus_reading(api_client, monkeypatch):
+    import scale_io
+
+    response = bytes.fromhex(
+        'ff 20 21 2e 7f 10 00 00 01 28 0f 00 00 00 00 00 00 00 04 1c 00 04 00 00 04 00 2f '
+        '10 00 10 00 10 00 40 c0 c0 fe 03'
+    )
+    writes: list[bytes] = []
+
+    class _FakeSerial:
+        def __init__(self, **kwargs):
+            self.kwargs = kwargs
+            self.timeout = 1.0
+            self._pending = bytearray()
+            self._closed = False
+
+        def write(self, data):
+            writes.append(bytes(data))
+            self._pending.extend(response)
+            return len(data)
+
+        def flush(self):
+            pass
+
+        def read(self, size):
+            if self._pending:
+                chunk = bytes(self._pending[:size])
+                del self._pending[:size]
+                return chunk
+            time.sleep(0.05)
+            return b''
+
+        def close(self):
+            self._closed = True
+
+    monkeypatch.setattr(scale_io.serial, 'Serial', _FakeSerial)
+
+    # protocol не задан — для microsim-m0601 по умолчанию активный опрос Metrabus
+    _seed_scales(api_client, transport='serial', serial_path='COM3')
+    connect = api_client.post('/api/scales/connect', json={})
+    assert connect.status_code == 200, connect.get_json()
+
+    reading = None
+    for _ in range(40):
+        resp = api_client.get('/api/scales/reading')
+        payload = resp.get_json()
+        assert payload['success'] is True
+        if payload.get('reading'):
+            reading = payload['reading']
+            break
+        time.sleep(0.05)
+
+    assert writes and writes[0] == scale_io.METRABUS_POLL_REQUEST
+    assert reading is not None
+    assert reading['weight'] == pytest.approx(0.0)
+    assert reading['raw'] == '0.00'
 
     disc = api_client.post('/api/scales/disconnect', json={})
     assert disc.status_code == 200

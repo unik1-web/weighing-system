@@ -80,7 +80,9 @@ export function ScalePanel({
           const bytes = res.bytes_received ?? 0;
           if (bytes === 0) {
             setIoHint(
-              'Порт открыт, но байты не приходят. Проверьте кабель, питание весов, скорость 9600 и что COM не занят другой программой.',
+              deviceId === 'microsim-m0601'
+                ? 'Порт открыт, но байты не приходят. Для Микросим М0601 проверьте в меню прибора «ПАРАМЕТРЫ ПРИБОРА → S.Opt → ОПЦИИ»: для опроса Metrabus — Pu.6 = 6 (как в ASNet) и PE.0 = 3 (9600 бод); для ASCII-потока — Pu.6 = 1..4. Также проверьте кабель, питание и что COM не занят другой программой.'
+                : 'Порт открыт, но байты не приходят. Проверьте кабель, питание весов, скорость 9600 и что COM не занят другой программой.',
             );
             return;
           }
@@ -97,7 +99,7 @@ export function ScalePanel({
       })();
     }, 2500);
     return () => window.clearTimeout(timer);
-  }, [connected, reading, transport]);
+  }, [connected, reading, transport, deviceId]);
 
   const needsWebSerial = transport === 'web_serial';
   const usesBackendSerial = transport === 'serial';
