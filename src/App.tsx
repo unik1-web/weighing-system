@@ -104,8 +104,6 @@ function MainApp() {
     { id: 'settings', label: 'Настройки', icon: Settings },
   ];
 
-  const compactTabs = appSettings.nav_tab_mode === 'compact';
-
   return (
     <div className="min-h-screen bg-slate-100">
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/90 backdrop-blur-md">
@@ -129,7 +127,10 @@ function MainApp() {
               </div>
             </div>
 
-            <nav className="flex max-w-[46vw] lg:max-w-none gap-1 rounded-xl bg-slate-100 p-1 overflow-x-auto">
+            <nav
+              className="flex max-w-[46vw] lg:max-w-none gap-1 rounded-xl bg-slate-100 p-1 overflow-x-auto"
+              aria-label="Разделы программы"
+            >
               {tabs.map((t) => {
                 const Icon = t.icon;
                 return (
@@ -137,15 +138,16 @@ function MainApp() {
                     key={t.id}
                     type="button"
                     title={t.label}
+                    aria-label={t.label}
                     onClick={() => setTab(t.id)}
-                    className={`flex items-center rounded-lg py-2 text-xs sm:text-sm font-semibold transition whitespace-nowrap ${
-                      compactTabs
-                        ? 'justify-center gap-0 px-2.5'
-                        : 'justify-center gap-0 px-2.5 sm:px-3 lg:gap-2 lg:px-4'
-                    } ${tab === t.id ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-800'}`}
+                    className={`flex items-center justify-center gap-0 rounded-lg px-2.5 py-2 text-xs sm:text-sm font-semibold transition whitespace-nowrap xl:gap-2 xl:px-3 ${
+                      tab === t.id ? 'bg-white text-blue-700 shadow-sm' : 'text-slate-600 hover:text-slate-800'
+                    }`}
                   >
                     <Icon size={16} />
-                    {!compactTabs && <span className="hidden lg:inline">{t.label}</span>}
+                    {/* На узких окнах вкладки показываются только иконками,
+                        подпись доступна во всплывающей подсказке. */}
+                    <span className="hidden xl:inline">{t.label}</span>
                   </button>
                 );
               })}

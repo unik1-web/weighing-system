@@ -1292,7 +1292,6 @@ export function normalizeVehicleDictionaryPlates(): boolean {
 
 // Settings storage
 export type PrintLayout = 'act' | 'receipt';
-export type NavTabMode = 'full' | 'compact';
 
 export interface AppSettings {
   org_name: string;
@@ -1303,7 +1302,6 @@ export interface AppSettings {
   org_ogrn: string;
   org_bik: string;
   print_layout: PrintLayout;
-  nav_tab_mode: NavTabMode;
   reo_enabled: boolean;
   reo_access_key: string;
   reo_object_id: string;
@@ -1341,7 +1339,6 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   org_ogrn: '',
   org_bik: '',
   print_layout: 'act',
-  nav_tab_mode: 'full',
   reo_enabled: false,
   reo_access_key: '',
   reo_object_id: '',
@@ -1371,11 +1368,6 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
 export const PRINT_LAYOUT_LABELS: Record<PrintLayout, string> = {
   act: 'Акт взвешивания',
   receipt: 'Талон (квитанция)',
-};
-
-export const NAV_TAB_MODE_LABELS: Record<NavTabMode, string> = {
-  full: 'Полное — иконки с названиями',
-  compact: 'Сжатое — только иконки',
 };
 
 export const SettingsStorage = {
@@ -1410,7 +1402,6 @@ export const SettingsStorage = {
       org_ogrn: stored.org_ogrn ?? DEFAULT_APP_SETTINGS.org_ogrn,
       org_bik: stored.org_bik ?? DEFAULT_APP_SETTINGS.org_bik,
       print_layout: (stored.print_layout as PrintLayout) ?? DEFAULT_APP_SETTINGS.print_layout,
-      nav_tab_mode: stored.nav_tab_mode === 'compact' ? 'compact' : 'full',
       reo_enabled: stored.reo_enabled === 'true',
       reo_access_key: stored.reo_access_key ?? DEFAULT_APP_SETTINGS.reo_access_key,
       reo_object_id: stored.reo_object_id ?? DEFAULT_APP_SETTINGS.reo_object_id,
@@ -1457,7 +1448,6 @@ export const SettingsStorage = {
       org_ogrn: next.org_ogrn,
       org_bik: next.org_bik,
       print_layout: next.print_layout,
-      nav_tab_mode: next.nav_tab_mode,
       reo_enabled: String(next.reo_enabled),
       reo_access_key: next.reo_access_key,
       reo_object_id: next.reo_object_id,
