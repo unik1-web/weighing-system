@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { photoUrl, CAMERA_ROLE_LABELS, collectTicketPhotoItems } from '@/lib/cameras';
 import type { CameraRole, TicketPhoto, WeighingTicket } from '@/lib/storage';
 import { CamerasStorage, TicketPhotosStorage } from '@/lib/storage';
+import { CameraImageLightbox } from '@/components/CameraImageLightbox';
 
 interface Props {
   ticket: WeighingTicket | null | undefined;
@@ -105,6 +107,8 @@ export function TicketPhotoPreview({
   compact,
   showActions = false,
 }: Props) {
+  const [lightbox, setLightbox] = useState<{ src: string; alt: string } | null>(null);
+
   if (!ticket) return null;
 
   const fromStorage = photos ?? TicketPhotosStorage.forTicket(ticket.id);
@@ -140,8 +144,10 @@ export function TicketPhotoPreview({
                   <img
                     src={src}
                     alt={item.label}
-                    className={`w-full object-cover ${compact ? 'h-16' : 'h-28'}`}
+                    className={`w-full cursor-zoom-in object-cover ${compact ? 'h-16' : 'h-28'}`}
                     loading="lazy"
+                    title="Нажмите, чтобы увеличить"
+                    onClick={() => setLightbox({ src, alt: item.label })}
                   />
                   {showActions && !compact && (
                     <div className="flex gap-2 border-t border-slate-100 bg-white px-2 py-2">
@@ -176,6 +182,13 @@ export function TicketPhotoPreview({
           );
         })}
       </div>
+      {lightbox && (
+        <CameraImageLightbox
+          src={lightbox.src}
+          alt={lightbox.alt}
+          onClose={() => setLightbox(null)}
+        />
+      )}
     </div>
   );
 }

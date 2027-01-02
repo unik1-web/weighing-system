@@ -14,6 +14,7 @@ import {
   type SnapshotProbeResult,
 } from '@/lib/cameras';
 import type { Camera, CameraRoi } from '@/lib/storage';
+import { CameraImageLightbox } from '@/components/CameraImageLightbox';
 
 interface Props {
   camera: Camera;
@@ -66,6 +67,7 @@ export function CameraSetupPreview({
   const [capturedAt, setCapturedAt] = useState<string | null>(null);
   const [probing, setProbing] = useState(false);
   const [probeResults, setProbeResults] = useState<SnapshotProbeResult[] | null>(null);
+  const [lightbox, setLightbox] = useState<{ src: string; alt: string } | null>(null);
 
   const needsOpenCv = useMemo(
     () => looksLikeRtsp(camera.capture_url, camera.capture_kind),
@@ -204,7 +206,9 @@ export function CameraSetupPreview({
             <img
               src={src}
               alt={`Превью: ${camera.name || 'камера'}`}
-              className="h-full w-full object-contain"
+              className="h-full w-full cursor-zoom-in object-contain"
+              title="Нажмите, чтобы увеличить"
+              onClick={() => setLightbox({ src, alt: `Превью: ${camera.name || 'камера'}` })}
               onError={() => {
                 setDisplayError(
                   'Снимок получен, но браузер не смог его показать. Проверьте URL камеры — возможно, она вернула не JPEG (нужен другой путь snapshot).',
@@ -362,7 +366,13 @@ export function CameraSetupPreview({
               Эталон primary
             </div>
             {refNormal ? (
-              <img src={refNormal} alt="Эталон primary" className="aspect-video w-full object-cover" />
+              <img
+                src={refNormal}
+                alt="Эталон primary"
+                className="aspect-video w-full cursor-zoom-in object-cover"
+                title="Нажмите, чтобы увеличить"
+                onClick={() => setLightbox({ src: refNormal, alt: 'Эталон primary' })}
+              />
             ) : (
               <div className="flex aspect-video items-center justify-center text-[10px] text-slate-400">
                 нет
@@ -374,7 +384,13 @@ export function CameraSetupPreview({
               Эталон spare
             </div>
             {refSpare ? (
-              <img src={refSpare} alt="Эталон spare" className="aspect-video w-full object-cover" />
+              <img
+                src={refSpare}
+                alt="Эталон spare"
+                className="aspect-video w-full cursor-zoom-in object-cover"
+                title="Нажмите, чтобы увеличить"
+                onClick={() => setLightbox({ src: refSpare, alt: 'Эталон spare' })}
+              />
             ) : (
               <div className="flex aspect-video items-center justify-center text-[10px] text-slate-400">
                 нет
@@ -382,6 +398,13 @@ export function CameraSetupPreview({
             )}
           </div>
         </div>
+      )}
+      {lightbox && (
+        <CameraImageLightbox
+          src={lightbox.src}
+          alt={lightbox.alt}
+          onClose={() => setLightbox(null)}
+        />
       )}
     </div>
   );

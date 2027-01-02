@@ -21,6 +21,7 @@ import {
   getActiveScaleContext,
   SITE_RUNTIME_UPDATED_EVENT,
 } from '@/lib/site-runtime';
+import { CameraImageLightbox } from '@/components/CameraImageLightbox';
 
 const REFRESH_MS = 4000;
 
@@ -50,6 +51,7 @@ export function WeighingCameraMonitor({ className = '' }: { className?: string }
   const [caps, setCaps] = useState<CameraCapabilities | null>(null);
   const [panes, setPanes] = useState<Record<string, PaneState>>({});
   const [paused, setPaused] = useState(false);
+  const [preview, setPreview] = useState<{ src: string; alt: string } | null>(null);
   const inFlight = useRef<Set<string>>(new Set());
 
   const refreshList = useCallback(() => {
@@ -199,7 +201,9 @@ export function WeighingCameraMonitor({ className = '' }: { className?: string }
                   <img
                     src={src}
                     alt={cam.name}
-                    className="h-full w-full object-contain"
+                    className="h-full w-full cursor-zoom-in object-contain"
+                    onClick={() => setPreview({ src, alt: cam.name })}
+                    title="Нажмите, чтобы увеличить"
                   />
                 ) : (
                   <div className="flex h-full items-center justify-center px-3 text-center text-[11px] text-slate-400">
@@ -216,6 +220,13 @@ export function WeighingCameraMonitor({ className = '' }: { className?: string }
           );
         })}
       </div>
+      {preview && (
+        <CameraImageLightbox
+          src={preview.src}
+          alt={preview.alt}
+          onClose={() => setPreview(null)}
+        />
+      )}
     </div>
   );
 }
