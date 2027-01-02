@@ -33,15 +33,15 @@ from sqlite_store import (
 logger = logging.getLogger('cameras')
 
 PHOTO_SUBDIR = 'Photo'
-JPEG_QUALITY = 85
-MAX_WIDTH = 1920
+JPEG_QUALITY = 78
+MAX_WIDTH = 1280
 CONNECT_TIMEOUT = 2.0
 READ_TIMEOUT = 5.0
 PER_CAMERA_TIMEOUT = 5.0
 # Live monitor snapshots (~2–4 s each) often overlap ticket capture; keep headroom
 # for two slow HTTP cameras under contention.
 CAPTURE_WALL_CLOCK = 15.0
-MAX_WORKERS = 4
+MAX_WORKERS = 8
 # Live monitor snapshots are temporary: keep only the newest files instead of
 # accumulating one JPEG every few seconds forever.
 TMP_SNAPSHOT_KEEP = 10
@@ -773,7 +773,8 @@ def _capture_one(
             str(camera.get('role') or 'overview'),
             str(camera.get('id') or ''),
         )
-        with open(absolute, 'wb') as handle:
+        os.makedirs(os.path.dirname(absolute), exist_ok=True)
+        with open(absolute, 'wb', buffering=0) as handle:
             handle.write(jpeg)
         base['relative_path'] = _rel_from_app(absolute)
         base['status'] = 'ok'
@@ -946,7 +947,8 @@ def save_tmp_snapshot(jpeg: bytes) -> str:
     ensure_photo_dirs()
     name = f'{uuid.uuid4().hex}.jpg'
     absolute = os.path.join(get_photo_root(), 'tmp', name)
-    with open(absolute, 'wb') as handle:
+    os.makedirs(os.path.dirname(absolute), exist_ok=True)
+    with open(absolute, 'wb', buffering=0) as handle:
         handle.write(jpeg)
     cleanup_tmp_snapshots()
     return _rel_from_app(absolute)
