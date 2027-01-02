@@ -61,7 +61,7 @@ import {
   isSpareEnabled,
 } from '@/lib/site-runtime';
 import { SpareSwitchWizard } from '@/components/SpareSwitchWizard';
-import { Settings, Building2, Printer, Save, CheckCircle2, Radio, AlertCircle, Database, Scale as ScaleIcon, Download, Upload, FolderOpen, Trash2, Server, ArrowLeftRight, CalendarRange, Camera as CameraIcon } from 'lucide-react';
+import { Settings, Building2, Printer, Save, CheckCircle2, Radio, AlertCircle, Database, Scale as ScaleIcon, Download, Upload, FolderOpen, Trash2, Server, ArrowLeftRight, CalendarRange, Camera as CameraIcon, HelpCircle } from 'lucide-react';
 import { apiPost } from '@/lib/api';
 import { logger } from '@/lib/logger';
 import { useAuth } from '@/hooks/useAuth';
@@ -91,6 +91,30 @@ const TRANSPORT_OPTIONS: { id: ScaleTransportKind; label: string }[] = [
   { id: 'web_serial', label: 'Web Serial (браузер)' },
   { id: 'tcp', label: 'TCP (сервер)' },
 ];
+
+/** Значок-подсказка: пояснение показывает стандартная светлая подсказка браузера. */
+function HintIcon({ hint }: { hint: string }) {
+  return (
+    <HelpCircle
+      size={13}
+      className="shrink-0 text-slate-400"
+      aria-hidden="true"
+      title={hint}
+    />
+  );
+}
+
+/** Подпись настройки с пояснением, всплывающим при наведении. */
+function FieldLabel({ text, hint }: { text: string; hint: string }) {
+  return (
+    <label className="block text-xs font-medium text-slate-600 mb-1" title={hint}>
+      <span className="inline-flex items-center gap-1">
+        {text}
+        <HintIcon hint={hint} />
+      </span>
+    </label>
+  );
+}
 
 function patchScaleConnection(
   scale: Scale,
@@ -737,7 +761,6 @@ export function SettingsView({ onSaved }: Props) {
 
   const inputClass =
     'w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 outline-none transition';
-  const labelClass = 'block text-xs font-medium text-slate-600 mb-1';
   const sectionCardClass = (section: SettingsSection) =>
     `${activeSection === section ? '' : 'hidden '}rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4`;
 
@@ -789,7 +812,7 @@ export function SettingsView({ onSaved }: Props) {
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
-            <label className={labelClass}>Наименование организации</label>
+            <FieldLabel text="Наименование организации" hint="Название организации — выводится в шапке талона (макет «Квитанция») и в актах взвешивания." />
             <input
               type="text"
               value={settings.org_name}
@@ -799,7 +822,7 @@ export function SettingsView({ onSaved }: Props) {
             />
           </div>
           <div className="sm:col-span-2">
-            <label className={labelClass}>Адрес</label>
+            <FieldLabel text="Адрес" hint="Адрес организации для шапки талона и актов взвешивания." />
             <input
               type="text"
               value={settings.org_address}
@@ -809,7 +832,7 @@ export function SettingsView({ onSaved }: Props) {
             />
           </div>
           <div>
-            <label className={labelClass}>Телефон</label>
+            <FieldLabel text="Телефон" hint="Контактный телефон организации для печатных форм." />
             <input
               type="text"
               value={settings.org_phone}
@@ -819,7 +842,7 @@ export function SettingsView({ onSaved }: Props) {
             />
           </div>
           <div>
-            <label className={labelClass}>ИНН</label>
+            <FieldLabel text="ИНН" hint="ИНН организации — реквизит для печатных форм." />
             <input
               type="text"
               value={settings.org_inn}
@@ -828,7 +851,7 @@ export function SettingsView({ onSaved }: Props) {
             />
           </div>
           <div>
-            <label className={labelClass}>КПП</label>
+            <FieldLabel text="КПП" hint="КПП организации — реквизит для печатных форм." />
             <input
               type="text"
               value={settings.org_kpp}
@@ -837,7 +860,7 @@ export function SettingsView({ onSaved }: Props) {
             />
           </div>
           <div>
-            <label className={labelClass}>ОГРН</label>
+            <FieldLabel text="ОГРН" hint="ОГРН организации — реквизит для печатных форм." />
             <input
               type="text"
               value={settings.org_ogrn}
@@ -846,7 +869,7 @@ export function SettingsView({ onSaved }: Props) {
             />
           </div>
           <div>
-            <label className={labelClass}>БИК</label>
+            <FieldLabel text="БИК" hint="БИК банка организации — реквизит для печатных форм." />
             <input
               type="text"
               value={settings.org_bik}
@@ -870,7 +893,7 @@ export function SettingsView({ onSaved }: Props) {
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
-            <label className={labelClass}>Название площадки</label>
+            <FieldLabel text="Название площадки" hint="Название площадки (объекта) для отображения в интерфейсе и документах." />
             <input
               type="text"
               value={siteName}
@@ -883,7 +906,7 @@ export function SettingsView({ onSaved }: Props) {
           </div>
 
           <div>
-            <label className={labelClass}>Основные весы — адаптер</label>
+            <FieldLabel text="Основные весы — адаптер" hint="Модель и протокол основного весового индикатора площадки. По выбранной модели подставляются типовые параметры подключения." />
             <select
               value={primaryScale?.adapter_id ?? settings.scale_device_id}
               onChange={(e) => {
@@ -911,7 +934,7 @@ export function SettingsView({ onSaved }: Props) {
           </div>
 
           <div>
-            <label className={labelClass}>Резервные весы — адаптер</label>
+            <FieldLabel text="Резервные весы — адаптер" hint="Модель и протокол резервных весов, на которые можно переключиться при неисправности основных." />
             <select
               value={spareScale?.adapter_id ?? 'microsim-m0601'}
               onChange={(e) => {
@@ -938,7 +961,7 @@ export function SettingsView({ onSaved }: Props) {
           </div>
 
           <div className="sm:col-span-2">
-            <label className={labelClass}>Имя резервных весов</label>
+            <FieldLabel text="Имя резервных весов" hint="Отображаемое имя резервного комплекта весов." />
             <input
               type="text"
               value={spareScale?.name ?? DEFAULT_SPARE_SCALE_NAME}
@@ -968,7 +991,10 @@ export function SettingsView({ onSaved }: Props) {
                 }}
                 className="mt-0.5"
               />
-              <span>Резервные весы включены (можно переключаться на резерв)</span>
+              <span className="inline-flex items-start gap-1">
+                Резервные весы включены (можно переключаться на резерв)
+                <HintIcon hint="Разрешает переключение на резервный комплект весов, если основные недоступны." />
+              </span>
             </label>
             {activeOnSpare && (
               <p className="mt-1 text-xs text-amber-700">
@@ -984,7 +1010,7 @@ export function SettingsView({ onSaved }: Props) {
               </p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className={labelClass}>Транспорт</label>
+                  <FieldLabel text="Транспорт" hint="Способ подключения к весам: COM-порт (через сервер/exe), OLE-сервер Vescom, Web Serial (в браузере) или TCP." />
                   <select
                     value={primaryScale.connection?.transport ?? 'serial'}
                     onChange={(e) => {
@@ -1009,7 +1035,7 @@ export function SettingsView({ onSaved }: Props) {
                   </select>
                 </div>
                 <div>
-                  <label className={labelClass}>Скорость (baud)</label>
+                  <FieldLabel text="Скорость (baud)" hint="Скорость COM-порта в бит/с. Должна совпадать с настройкой весового индикатора; обычно 9600." />
                   <input
                     type="number"
                     value={
@@ -1033,7 +1059,7 @@ export function SettingsView({ onSaved }: Props) {
                   />
                 </div>
                 <div>
-                  <label className={labelClass}>Parity</label>
+                  <FieldLabel text="Parity" hint="Контроль чётности COM-порта. Обычно none." />
                   <select
                     value={primaryScale.connection?.parity ?? 'none'}
                     onChange={(e) => {
@@ -1051,7 +1077,7 @@ export function SettingsView({ onSaved }: Props) {
                   </select>
                 </div>
                 <div>
-                  <label className={labelClass}>Data / Stop bits</label>
+                  <FieldLabel text="Data / Stop bits" hint="Количество бит данных (обычно 8) и стоп-битов (обычно 1) при обмене по COM-порту." />
                   <div className="flex gap-2">
                     <select
                       value={primaryScale.connection?.dataBits ?? 8}
@@ -1084,7 +1110,7 @@ export function SettingsView({ onSaved }: Props) {
                   </div>
                 </div>
                 <div className="sm:col-span-2">
-                  <label className={labelClass}>Окончание строки (escape: \\r \\n)</label>
+                  <FieldLabel text="Окончание строки (escape: \\r \\n)" hint="Символы конца строки в ответе весов: \r, \n или их сочетание. Обычно \r." />
                   <input
                     type="text"
                     value={(primaryScale.connection?.lineTerminator ?? '\r')
@@ -1105,7 +1131,7 @@ export function SettingsView({ onSaved }: Props) {
                 {(primaryScale.connection?.transport ?? 'serial') === 'tcp' && (
                   <>
                     <div>
-                      <label className={labelClass}>TCP host</label>
+                      <FieldLabel text="TCP host" hint="IP-адрес или имя сервера/устройства, откуда приходят показания весов по TCP." />
                       <input
                         type="text"
                         value={primaryScale.connection?.host ?? '127.0.0.1'}
@@ -1119,7 +1145,7 @@ export function SettingsView({ onSaved }: Props) {
                       />
                     </div>
                     <div>
-                      <label className={labelClass}>TCP port</label>
+                      <FieldLabel text="TCP port" hint="Номер TCP-порта источника показаний весов (по умолчанию 9001)." />
                       <input
                         type="number"
                         value={primaryScale.connection?.tcpPort ?? 9001}
@@ -1138,7 +1164,7 @@ export function SettingsView({ onSaved }: Props) {
                 {(primaryScale.connection?.transport ?? 'serial') === 'serial' && (
                   <>
                     <div className="sm:col-span-2">
-                      <label className={labelClass}>COM-порт (сервер / exe)</label>
+                      <FieldLabel text="COM-порт (сервер / exe)" hint="COM-порт, к которому подключены весы (например COM3). Закройте другие программы на этом порту перед подключением." />
                       <SerialPortSelect
                         value={primaryScale.connection?.serialPath ?? ''}
                         onChange={(serialPath) => {
@@ -1156,7 +1182,7 @@ export function SettingsView({ onSaved }: Props) {
                     </div>
                     {primaryScale.adapter_id === 'microsim-m0601' && (
                       <div className="sm:col-span-2">
-                        <label className={labelClass}>Протокол Микросим</label>
+                        <FieldLabel text="Протокол Микросим" hint="Протокол обмена с Микросим: Metrabus — программа сама опрашивает прибор (Pu.6 = 6); ASCII — поток копии индикатора (Pu.6 = 1..4)." />
                         <select
                           value={primaryScale.connection?.protocol ?? 'metrabus'}
                           onChange={(e) => {
@@ -1186,7 +1212,7 @@ export function SettingsView({ onSaved }: Props) {
                 {(primaryScale.connection?.transport ?? 'serial') === 'ole' && (
                   <>
                     <div>
-                      <label className={labelClass}>ProgID OLE-сервера</label>
+                      <FieldLabel text="ProgID OLE-сервера" hint="ProgID зарегистрированного OLE-сервера весов. Обычно WeightOLE.Enhanced." />
                       <input
                         type="text"
                         value={primaryScale.connection?.oleProgId ?? 'WeightOLE.Enhanced'}
@@ -1202,7 +1228,7 @@ export function SettingsView({ onSaved }: Props) {
                       />
                     </div>
                     <div>
-                      <label className={labelClass}>OLE ID устройства</label>
+                      <FieldLabel text="OLE ID устройства" hint="Номер устройства в OLE-сервере Vescom: 2 — «Весы», 1 — терминал (StaticTruckScale)." />
                       <input
                         type="number"
                         min={1}
@@ -1226,7 +1252,7 @@ export function SettingsView({ onSaved }: Props) {
                 {primaryScale.adapter_id === 'custom' && (
                   <>
                     <div className="sm:col-span-2">
-                      <label className={labelClass}>Regex разбора (группа weight)</label>
+                      <FieldLabel text="Regex разбора (группа weight)" hint="Регулярное выражение для извлечения веса из строки ответа весов; число должно попадать в именованную группу weight." />
                       <textarea
                         value={primaryScale.connection?.parseRegex ?? ''}
                         onChange={(e) => {
@@ -1241,7 +1267,7 @@ export function SettingsView({ onSaved }: Props) {
                       />
                     </div>
                     <div className="sm:col-span-2">
-                      <label className={labelClass}>Маска (если regex пуст): # = цифра</label>
+                      <FieldLabel text="Маска (если regex пуст): # = цифра" hint="Упрощённый шаблон разбора строки весов, если regex не задан: символ # соответствует одной цифре." />
                       <input
                         type="text"
                         value={primaryScale.connection?.parseMask ?? ''}
@@ -1268,7 +1294,7 @@ export function SettingsView({ onSaved }: Props) {
               </p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
-                  <label className={labelClass}>Транспорт</label>
+                  <FieldLabel text="Транспорт" hint="Способ подключения к весам: COM-порт (через сервер/exe), OLE-сервер Vescom, Web Serial (в браузере) или TCP." />
                   <select
                     value={spareScale.connection?.transport ?? 'serial'}
                     onChange={(e) => {
@@ -1293,7 +1319,7 @@ export function SettingsView({ onSaved }: Props) {
                   </select>
                 </div>
                 <div>
-                  <label className={labelClass}>Скорость (baud)</label>
+                  <FieldLabel text="Скорость (baud)" hint="Скорость COM-порта в бит/с. Должна совпадать с настройкой весового индикатора; обычно 9600." />
                   <input
                     type="number"
                     value={
@@ -1319,7 +1345,7 @@ export function SettingsView({ onSaved }: Props) {
                 {(spareScale.connection?.transport ?? 'serial') === 'tcp' && (
                   <>
                     <div>
-                      <label className={labelClass}>TCP host</label>
+                      <FieldLabel text="TCP host" hint="IP-адрес или имя сервера/устройства, откуда приходят показания весов по TCP." />
                       <input
                         type="text"
                         value={spareScale.connection?.host ?? '127.0.0.1'}
@@ -1333,7 +1359,7 @@ export function SettingsView({ onSaved }: Props) {
                       />
                     </div>
                     <div>
-                      <label className={labelClass}>TCP port</label>
+                      <FieldLabel text="TCP port" hint="Номер TCP-порта источника показаний весов (по умолчанию 9001)." />
                       <input
                         type="number"
                         value={spareScale.connection?.tcpPort ?? 9001}
@@ -1352,7 +1378,7 @@ export function SettingsView({ onSaved }: Props) {
                 {(spareScale.connection?.transport ?? 'serial') === 'ole' && (
                   <>
                     <div>
-                      <label className={labelClass}>ProgID OLE-сервера</label>
+                      <FieldLabel text="ProgID OLE-сервера" hint="ProgID зарегистрированного OLE-сервера весов. Обычно WeightOLE.Enhanced." />
                       <input
                         type="text"
                         value={spareScale.connection?.oleProgId ?? 'WeightOLE.Enhanced'}
@@ -1368,7 +1394,7 @@ export function SettingsView({ onSaved }: Props) {
                       />
                     </div>
                     <div>
-                      <label className={labelClass}>OLE ID устройства</label>
+                      <FieldLabel text="OLE ID устройства" hint="Номер устройства в OLE-сервере Vescom: 2 — «Весы», 1 — терминал (StaticTruckScale)." />
                       <input
                         type="number"
                         min={1}
@@ -1392,7 +1418,7 @@ export function SettingsView({ onSaved }: Props) {
                 {spareScale.adapter_id === 'custom' && (
                   <>
                     <div className="sm:col-span-2">
-                      <label className={labelClass}>Regex разбора (группа weight)</label>
+                      <FieldLabel text="Regex разбора (группа weight)" hint="Регулярное выражение для извлечения веса из строки ответа весов; число должно попадать в именованную группу weight." />
                       <textarea
                         value={spareScale.connection?.parseRegex ?? ''}
                         onChange={(e) => {
@@ -1406,7 +1432,7 @@ export function SettingsView({ onSaved }: Props) {
                       />
                     </div>
                     <div className="sm:col-span-2">
-                      <label className={labelClass}>Маска (если regex пуст)</label>
+                      <FieldLabel text="Маска (если regex пуст)" hint="Упрощённый шаблон разбора строки весов, если regex не задан: символ # соответствует одной цифре." />
                       <input
                         type="text"
                         value={spareScale.connection?.parseMask ?? ''}
@@ -1496,7 +1522,10 @@ export function SettingsView({ onSaved }: Props) {
               className="mt-0.5"
             />
             <span>
-              Видеофиксация при сохранении брутто/тары
+              <span className="inline-flex items-start gap-1">
+                Видеофиксация при сохранении брутто/тары
+                <HintIcon hint="При фиксации веса брутто и тары автоматически снимаются фото со включённых камер." />
+              </span>
               <span className="block text-xs text-slate-500">
                 При выключении взвешивание работает как обычно, фото не снимаются.
               </span>
@@ -1508,7 +1537,7 @@ export function SettingsView({ onSaved }: Props) {
               <div key={cam.id} className="rounded-xl border border-slate-200 p-3 space-y-2">
                 <div className="grid gap-2 sm:grid-cols-2">
                   <div>
-                    <label className={labelClass}>Имя</label>
+                    <FieldLabel text="Имя" hint="Произвольное имя камеры для отображения в списке настроек." />
                     <input
                       type="text"
                       value={cam.name}
@@ -1523,7 +1552,7 @@ export function SettingsView({ onSaved }: Props) {
                     />
                   </div>
                   <div>
-                    <label className={labelClass}>Роль</label>
+                    <FieldLabel text="Роль" hint="Роль камеры: въезд, выезд или обзор. Определяет, к какому снимку талона привязывается фото." />
                     <select
                       value={cam.role}
                       onChange={(e) => {
@@ -1554,7 +1583,7 @@ export function SettingsView({ onSaved }: Props) {
                     </select>
                   </div>
                   <div className="sm:col-span-2">
-                    <label className={labelClass}>URL захвата (HTTP snapshot или RTSP)</label>
+                    <FieldLabel text="URL захвата (HTTP snapshot или RTSP)" hint="Адрес получения кадров: HTTP-снимок (http://…/snap.jpg) или RTSP-поток (rtsp://…). Логин и пароль можно указать в самом URL." />
                     <input
                       type="text"
                       value={cam.capture_url}
@@ -1570,7 +1599,7 @@ export function SettingsView({ onSaved }: Props) {
                     />
                   </div>
                   <div>
-                    <label className={labelClass}>Тип</label>
+                    <FieldLabel text="Тип" hint="Способ получения кадров: «Авто» определяет по URL (rtsp:// — RTSP, http(s):// — HTTP-снимок), можно выбрать принудительно." />
                     <select
                       value={cam.capture_kind}
                       onChange={(e) => {
@@ -1600,14 +1629,17 @@ export function SettingsView({ onSaved }: Props) {
                           setSaved(false);
                         }}
                       />
-                      Включена
+                      <span className="inline-flex items-center gap-1">
+                        Включена
+                        <HintIcon hint="Участвует ли камера в фотофиксации при взвешивании." />
+                      </span>
                     </label>
                   </div>
                   {cam.role === 'overview' && cam.roi && (
                     <div className="sm:col-span-2 grid grid-cols-4 gap-2">
                       {(['x', 'y', 'w', 'h'] as const).map((key) => (
                         <div key={key}>
-                          <label className={labelClass}>ROI {key}</label>
+                          <FieldLabel text={`ROI ${key}`} hint="Область интереса на кадре в долях (0..1): x, y — левый верхний угол, w и h — ширина и высота. Используется для сравнения с эталоном." />
                           <input
                             type="number"
                             min={0}
@@ -1736,7 +1768,7 @@ export function SettingsView({ onSaved }: Props) {
           <div className="rounded-xl border border-slate-200 p-3 space-y-2">
             <div className="grid gap-2 sm:grid-cols-3">
               <div>
-                <label className={labelClass}>Логин камеры (необязательно)</label>
+                <FieldLabel text="Логин камеры (необязательно)" hint="Логин для поиска камер в сети и получения снимков, если он не указан в URL." />
                 <input
                   type="text"
                   value={discoverLogin}
@@ -1746,7 +1778,7 @@ export function SettingsView({ onSaved }: Props) {
                 />
               </div>
               <div>
-                <label className={labelClass}>Пароль камеры (необязательно)</label>
+                <FieldLabel text="Пароль камеры (необязательно)" hint="Пароль для поиска камер в сети и получения снимков, если он не указан в URL." />
                 <input
                   type="password"
                   value={discoverPassword}
@@ -1755,7 +1787,7 @@ export function SettingsView({ onSaved }: Props) {
                 />
               </div>
               <div>
-                <label className={labelClass}>Подсеть (необязательно)</label>
+                <FieldLabel text="Подсеть (необязательно)" hint="Диапазон адресов для поиска камер, например 192.168.1.0/24. Пусто — текущая подсеть." />
                 <input
                   type="text"
                   value={discoverSubnet}
@@ -1864,7 +1896,7 @@ export function SettingsView({ onSaved }: Props) {
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
-            <label className={labelClass}>Режим по умолчанию</label>
+            <FieldLabel text="Режим по умолчанию" hint="Режим, с которым открывается форма взвешивания: одиночное — брутто и тара за один заезд; двойное — два раздельных проезда." />
             <select
               value={settings.weighing_mode_default}
               onChange={(e) =>
@@ -1883,11 +1915,14 @@ export function SettingsView({ onSaved }: Props) {
                 checked={settings.stable_mode}
                 onChange={(e) => updateField('stable_mode', e.target.checked)}
               />
-              <span className="text-sm text-slate-700">Разрешить фиксацию при нестабильном весе</span>
+              <span className="inline-flex items-center gap-1 text-sm text-slate-700">
+                Разрешить фиксацию при нестабильном весе
+                <HintIcon hint="Позволяет зафиксировать вес, даже если весы ещё не выдали признак стабильности. Применяйте с осторожностью." />
+              </span>
             </label>
           </div>
           <div>
-            <label className={labelClass}>Порог тары, кг</label>
+            <FieldLabel text="Порог тары, кг" hint="Граница автоопределения фазы: показание не больше порога считается тарой, больше — брутто." />
             <input
               type="number"
               min={0}
@@ -1897,7 +1932,7 @@ export function SettingsView({ onSaved }: Props) {
             />
           </div>
           <div>
-            <label className={labelClass}>Макс. интервал между проходами, ч</label>
+            <FieldLabel text="Макс. интервал между проходами, ч" hint="Допустимый интервал между взвешиванием брутто и тарой. При превышении показывается предупреждение (сохранение не блокируется); 0 — не проверять." />
             <input
               type="number"
               min={0}
@@ -1907,7 +1942,7 @@ export function SettingsView({ onSaved }: Props) {
             />
           </div>
           <div className="sm:col-span-2">
-            <label className={labelClass}>Тара по умолчанию, кг</label>
+            <FieldLabel text="Тара по умолчанию, кг" hint="Тара, подставляемая в одиночном режиме. 0 — не задана (автоподстановка не выполняется)." />
             <input
               type="number"
               min={0}
@@ -1920,7 +1955,7 @@ export function SettingsView({ onSaved }: Props) {
             </p>
           </div>
           <div>
-            <label className={labelClass}>Режим ввода водителя</label>
+            <FieldLabel text="Режим ввода водителя" hint="Как выбирать ФИО водителя: только по истории автомобиля, из всего справочника или свободным вводом." />
             <select
               value={settings.driver_input_mode}
               onChange={(e) =>
@@ -1936,7 +1971,7 @@ export function SettingsView({ onSaved }: Props) {
             </select>
           </div>
           <div>
-            <label className={labelClass}>Причина ручного ввода веса</label>
+            <FieldLabel text="Причина ручного ввода веса" hint="Показывать и требовать ли поле «Причина ручного ввода веса» при ручном вводе показания." />
             <select
               value={settings.manual_weight_reason_mode}
               onChange={(e) =>
@@ -1957,7 +1992,7 @@ export function SettingsView({ onSaved }: Props) {
             </select>
           </div>
           <div>
-            <label className={labelClass}>Модель весов активного комплекта</label>
+            <FieldLabel text="Модель весов активного комплекта" hint="Модель весов активного комплекта (основные или резервные). Синхронизируется с профилем комплекта." />
             <select
               value={settings.scale_device_id}
               onChange={(e) => {
@@ -2057,12 +2092,15 @@ export function SettingsView({ onSaved }: Props) {
             onChange={(e) => updateField('reo_enabled', e.target.checked)}
             className="rounded border-slate-300"
           />
-          <span className="text-sm text-slate-700">Включить интеграцию с РЭО</span>
+          <span className="inline-flex items-center gap-1 text-sm text-slate-700">
+            Включить интеграцию с РЭО
+            <HintIcon hint="Включает отправку завершённых взвешиваний в РЭО из журнала." />
+          </span>
         </label>
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
-            <label className={labelClass}>URL сервиса РЭО</label>
+            <FieldLabel text="URL сервиса РЭО" hint="Адрес API сервиса РЭО, куда отправляются завершённые взвешивания." />
             <input
               type="url"
               value={settings.reo_object_url}
@@ -2072,7 +2110,7 @@ export function SettingsView({ onSaved }: Props) {
             />
           </div>
           <div>
-            <label className={labelClass}>Идентификатор объекта</label>
+            <FieldLabel text="Идентификатор объекта" hint="Идентификатор объекта размещения отходов в системе РЭО." />
             <input
               type="text"
               value={settings.reo_object_id}
@@ -2081,7 +2119,7 @@ export function SettingsView({ onSaved }: Props) {
             />
           </div>
           <div>
-            <label className={labelClass}>Ключ доступа</label>
+            <FieldLabel text="Ключ доступа" hint="Ключ (токен) доступа к API РЭО." />
             <input
               type="password"
               value={settings.reo_access_key}
@@ -2092,7 +2130,7 @@ export function SettingsView({ onSaved }: Props) {
         </div>
 
         <div>
-          <label className={labelClass}>Виды груза для отправки в РЭО</label>
+          <FieldLabel text="Виды груза для отправки в РЭО" hint="Из журнала в РЭО отправляются только завершённые записи с отмеченными видами груза." />
           <p className="text-xs text-slate-500 mb-2">
             В журнале отправляются только завершённые записи с выбранным видом груза.
           </p>
@@ -2137,12 +2175,15 @@ export function SettingsView({ onSaved }: Props) {
             onChange={(e) => updateField('vescom_enabled', e.target.checked)}
             className="rounded border-slate-300"
           />
-          <span className="text-sm text-slate-700">Включить импорт из Vescom</span>
+          <span className="inline-flex items-center gap-1 text-sm text-slate-700">
+            Включить импорт из Vescom
+            <HintIcon hint="Добавляет раздел «Импорт Vescom» в верхнее меню и импорт взвешиваний из базы Vescom." />
+          </span>
         </label>
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
-            <label className={labelClass}>Путь к базе данных</label>
+            <FieldLabel text="Путь к базе данных" hint="Путь к файлу базы Firebird Vescom (.gdb или .fdb)." />
             <div className="flex gap-2">
               <input
                 type="text"
@@ -2161,7 +2202,7 @@ export function SettingsView({ onSaved }: Props) {
             </div>
           </div>
           <div>
-            <label className={labelClass}>Пользователь Firebird</label>
+            <FieldLabel text="Пользователь Firebird" hint="Пользователь Firebird для подключения к базе (обычно SYSDBA)." />
             <input
               type="text"
               value={settings.vescom_db_user}
@@ -2170,7 +2211,7 @@ export function SettingsView({ onSaved }: Props) {
             />
           </div>
           <div>
-            <label className={labelClass}>Пароль Firebird</label>
+            <FieldLabel text="Пароль Firebird" hint="Пароль пользователя Firebird." />
             <input
               type="password"
               value={settings.vescom_db_password}
@@ -2220,11 +2261,14 @@ export function SettingsView({ onSaved }: Props) {
             onChange={(e) => updateField('metra_enabled', e.target.checked)}
             className="rounded border-slate-300"
           />
-          <span className="text-sm text-slate-700">Включить импорт из Metra</span>
+          <span className="inline-flex items-center gap-1 text-sm text-slate-700">
+            Включить импорт из Metra
+            <HintIcon hint="Добавляет раздел «Импорт Metra» в верхнее меню и импорт взвешиваний из базы Metra." />
+          </span>
         </label>
 
         <div>
-          <label className={labelClass}>Каталог базы Metra</label>
+          <FieldLabel text="Каталог базы Metra" hint="Папка, в которой находится файл базы TWeights.db." />
           <div className="flex gap-2">
             <input
               type="text"
@@ -2284,12 +2328,15 @@ export function SettingsView({ onSaved }: Props) {
             onChange={(e) => updateField('wa_enabled', e.target.checked)}
             className="rounded border-slate-300"
           />
-          <span className="text-sm text-slate-700">Включить импорт из WA</span>
+          <span className="inline-flex items-center gap-1 text-sm text-slate-700">
+            Включить импорт из WA
+            <HintIcon hint="Добавляет раздел «Импорт WA» в верхнее меню и импорт взвешиваний из базы «Весы Авто»." />
+          </span>
         </label>
 
         <div className="grid gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
-            <label className={labelClass}>Каталог или файл базы WA</label>
+            <FieldLabel text="Каталог или файл базы WA" hint="Папка или файл базы Firebird «Весы Авто» (VESYEVENT.GDB или *.fdb)." />
             <div className="flex gap-2">
               <input
                 type="text"
@@ -2311,7 +2358,7 @@ export function SettingsView({ onSaved }: Props) {
             </p>
           </div>
           <div>
-            <label className={labelClass}>Пользователь Firebird</label>
+            <FieldLabel text="Пользователь Firebird" hint="Пользователь Firebird для подключения к базе (обычно SYSDBA)." />
             <input
               type="text"
               value={settings.wa_db_user}
@@ -2320,7 +2367,7 @@ export function SettingsView({ onSaved }: Props) {
             />
           </div>
           <div>
-            <label className={labelClass}>Пароль Firebird</label>
+            <FieldLabel text="Пароль Firebird" hint="Пароль пользователя Firebird." />
             <input
               type="password"
               value={settings.wa_db_password}
@@ -2380,7 +2427,10 @@ export function SettingsView({ onSaved }: Props) {
         {isAdmin && rotatePreview && (
           <div className="flex flex-wrap items-end gap-3">
             <label className="text-xs text-slate-500">
-              Новый год
+              <span className="inline-flex items-center gap-1" title="Год, на который выполняется ротация: открытые тикеты автозакрываются, создаётся новая база года, справочники переносятся.">
+                Новый год
+                <HelpCircle size={13} className="shrink-0 text-slate-400" aria-hidden="true" />
+              </span>
               <input
                 type="number"
                 value={rotateTarget}
